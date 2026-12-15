@@ -1,0 +1,124 @@
+"""Pet growth stages, XP rules, and state machine."""
+
+import datetime as dt
+import time
+
+ALL_STATES = (
+    "idle",
+    "sleep",
+    "wake",
+    "dance",
+    "hot",
+    "focus",
+    "love",
+    "tired",
+    "night",
+    "eat",
+    "sad",
+)
+
+STAGE_THRESHOLDS = (
+    ("kitten", 0),
+    ("young", 120),
+    ("adult", 400),
+)
+
+DEFAULT_REACTION_TOGGLES = {
+    "sleep": True,
+    "dance": True,
+    "hot": True,
+    "focus": True,
+    "tired": True,
+    "night": True,
+    "eat": True,
+    "window_focus": True,
+}
+
+
+def compute_stage(xp):
+    """Returns 'kitten', 'young', or 'adult' from accumulated XP."""
+    stage = "kitten"
+    for name, req in STAGE_THRESHOLDS:
+        if xp >= req:
+            stage = name
+    return stage
+
+
+def xp_for_next_stage(xp):
+    """Returns (current_floor, next_target) for progress display."""
+    if xp < 120:
+        return 0, 120
+    if xp < 400:
+        return 120, 400
+    return 400, 400
+
+
+class PetStateMachine:
+    """Evaluates current pet state from PC sensors, transient reactions, and toggles."""
+
+    def __init__(self):
+        self.transient_state = None
+        self.transient_until = 0.0
+        self.was_sleeping = False
+        self.hot_since = 0.0
+
+    def trigger(self, state, duration=3.0):
+        self.transient_state = state
+        self.transient_until = time.monotonic() + duration
+
+    def evaluate(self, sensors_data, toggles, focus_active=False, ignored_days=0.0):
+        now = time.monotonic()
+
+        if self.transient_state and now < self.transient_until:
+            return self.transient_state
+        self.transient_state = None
+
+        idle_sec = float(sensors_data.get("idle_seconds", 0.0))
+        cpu = float(sensors_data.get("cpu_percent", 0.0))
+        bat = sensors_data.get("battery_percent")
+        plugged = bool(sensors_data.get("plugged_in", True))
+        media_playing = bool(sensors_data.get("media_playing", False))
+        is_coding = bool(sensors_data.get("is_coding", False))
+        hour = dt.datetime.now().hour
+
+        # 1. Idle 5+ minutes -> sleep; returning from sleep -> wake
+        if toggles.get("sleep", True):
+            if idle_sec >= 300.0:
+                self.was_sleeping = True
+                return "sleep"
+            if self.was_sleeping and idle_sec < 10.0:
+                self.was_sleeping = False
+                self.trigger("wake", duration=3.5)
+                return "wake"
+
+        # 2. Music / media playing -> dance
+        if toggles.get("dance", True) and media_playing:
+            return "dance"
+
+        # 3. CPU sustained > 85% -> hot
+        if toggles.get("hot", True) and cpu >= 85.0:
+            if self.hot_since == 0.0:
+                self.hot_since = now
+            if now - self.hot_since >= 8.0:
+                return "hot"
+        else:
+            self.hot_since = 0.0
+
+        # 4. Focus session running (manual timer or optional IDE window)
+        if toggles.get("focus", True):
+            if focus_active or (toggles.get("window_focus", True) and is_coding):
+                return "focus"
+
+        # 5. Low battery (< 20% and unplugged) -> tired
+        if toggles.get("tired", True) and bat is not None and not plugged and bat < 20:
+            return "tired"
+
+        # 6. Late night (1am - 5am) -> night
+        if toggles.get("night", True) and 1 <= hour < 5:
+            return "night"
+
+        # 7. Gentle sleepy/sad mood if ignored for multiple days (never dies)
+        if ignored_days >= 3.0:
+            return "sad"
+
+        return "idle"

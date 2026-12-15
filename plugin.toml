@@ -1,0 +1,12 @@
+id = "notchpet"
+name = "Notch Pet"
+icon = "cat"
+size = "wide"
+run = ["python", "main.py"]
+mode = "live"
+accepts_files = true
+hotkey = "ctrl+shift+KeyB"
+page_size = [560, 420]
+description = "A tiny 1-bit black-and-white cat living in your Fenn notch, reacting to CPU, battery, idle time, music, and dropped files."
+author = "Notch Pet"
+version = "1.0.0"
