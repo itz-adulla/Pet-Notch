@@ -35,17 +35,17 @@ def ease_out(t):
 # mouth_mode: 0 (smile), 1 (open/pant/yawn), 2 (sad)
 # tail_amp, tail_speed: tail sine amplitude and angular frequency
 _STATE_POSES = {
-    "idle": {"curl": 0.0, "body_y": 0.0, "head_y": 0.0, "ear_droop": 0.0, "eye_open": 1.0, "tail_amp": 0.75, "tail_speed": 2.1},
-    "sleep": {"curl": 1.0, "body_y": 1.7, "head_y": 4.2, "ear_droop": 0.65, "eye_open": 0.0, "tail_amp": 0.18, "tail_speed": 1.0},
-    "wake": {"curl": 0.0, "body_y": -2.4, "head_y": -3.0, "ear_droop": -0.15, "eye_open": 0.15, "tail_amp": 1.15, "tail_speed": 5.5},
-    "dance": {"curl": 0.0, "body_y": -0.8, "head_y": -1.2, "ear_droop": -0.1, "eye_open": 1.0, "tail_amp": 1.25, "tail_speed": 6.2},
-    "hot": {"curl": 0.0, "body_y": 0.6, "head_y": 0.8, "ear_droop": 0.45, "eye_open": 0.82, "tail_amp": 0.45, "tail_speed": 3.4},
-    "focus": {"curl": 0.0, "body_y": 0.3, "head_y": 0.6, "ear_droop": 0.05, "eye_open": 0.92, "tail_amp": 0.30, "tail_speed": 1.5},
-    "love": {"curl": 0.0, "body_y": -1.0, "head_y": -1.4, "ear_droop": -0.12, "eye_open": 0.15, "tail_amp": 1.20, "tail_speed": 5.2},
-    "tired": {"curl": 0.25, "body_y": 1.2, "head_y": 1.6, "ear_droop": 0.85, "eye_open": 0.42, "tail_amp": 0.22, "tail_speed": 1.1},
-    "night": {"curl": 0.15, "body_y": 0.9, "head_y": 1.2, "ear_droop": 0.55, "eye_open": 0.45, "tail_amp": 0.28, "tail_speed": 1.2},
-    "eat": {"curl": 0.0, "body_y": 0.2, "head_y": 0.5, "ear_droop": 0.0, "eye_open": 0.30, "tail_amp": 1.0, "tail_speed": 4.8},
-    "sad": {"curl": 0.20, "body_y": 1.4, "head_y": 1.8, "ear_droop": 0.95, "eye_open": 0.55, "tail_amp": 0.15, "tail_speed": 0.9},
+    "idle": {"curl": 0.0, "body_y": 0.0, "head_y": 0.0, "ear_droop": 0.0, "eye_open": 1.0, "tail_amp": 0.75, "tail_speed": 2.1, "santa": 0.0},
+    "sleep": {"curl": 0.65, "body_y": 1.2, "head_y": 2.4, "ear_droop": 0.25, "eye_open": 0.0, "tail_amp": 0.16, "tail_speed": 1.0, "santa": 1.0},
+    "wake": {"curl": 0.0, "body_y": -2.2, "head_y": -2.6, "ear_droop": -0.1, "eye_open": 0.15, "tail_amp": 1.15, "tail_speed": 5.5, "santa": 0.0},
+    "dance": {"curl": 0.0, "body_y": -0.8, "head_y": -1.2, "ear_droop": -0.08, "eye_open": 1.0, "tail_amp": 1.25, "tail_speed": 6.2, "santa": 0.0},
+    "hot": {"curl": 0.0, "body_y": 0.4, "head_y": 0.6, "ear_droop": 0.35, "eye_open": 0.82, "tail_amp": 0.45, "tail_speed": 3.4, "santa": 0.0},
+    "focus": {"curl": 0.0, "body_y": 0.2, "head_y": 0.4, "ear_droop": 0.0, "eye_open": 0.95, "tail_amp": 0.30, "tail_speed": 1.5, "santa": 0.0},
+    "love": {"curl": 0.0, "body_y": -0.9, "head_y": -1.2, "ear_droop": -0.08, "eye_open": 0.15, "tail_amp": 1.20, "tail_speed": 5.2, "santa": 0.0},
+    "tired": {"curl": 0.20, "body_y": 0.9, "head_y": 1.2, "ear_droop": 0.65, "eye_open": 0.42, "tail_amp": 0.22, "tail_speed": 1.1, "santa": 0.0},
+    "night": {"curl": 0.15, "body_y": 0.7, "head_y": 1.0, "ear_droop": 0.45, "eye_open": 0.45, "tail_amp": 0.28, "tail_speed": 1.2, "santa": 0.0},
+    "eat": {"curl": 0.0, "body_y": 0.2, "head_y": 0.4, "ear_droop": 0.0, "eye_open": 0.30, "tail_amp": 1.0, "tail_speed": 4.8, "santa": 0.0},
+    "sad": {"curl": 0.18, "body_y": 1.0, "head_y": 1.4, "ear_droop": 0.75, "eye_open": 0.55, "tail_amp": 0.15, "tail_speed": 0.9, "santa": 0.0},
 }
 
 
@@ -199,4 +199,5 @@ class PetAnimator:
             "chomp": chomp,
             "pant": pant,
             "yawn": yawn,
+            "santa": self.pose.get("santa", 0.0),
         }
