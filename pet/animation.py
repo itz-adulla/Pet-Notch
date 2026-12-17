@@ -36,7 +36,7 @@ def ease_out(t):
 # tail_amp, tail_speed: tail sine amplitude and angular frequency
 _STATE_POSES = {
     "idle": {"curl": 0.0, "body_y": 0.0, "head_y": 0.0, "ear_droop": 0.0, "eye_open": 1.0, "tail_amp": 0.75, "tail_speed": 2.1},
-    "sleep": {"curl": 1.0, "body_y": 3.0, "head_y": 5.5, "ear_droop": 0.65, "eye_open": 0.0, "tail_amp": 0.18, "tail_speed": 1.0},
+    "sleep": {"curl": 1.0, "body_y": 1.7, "head_y": 4.2, "ear_droop": 0.65, "eye_open": 0.0, "tail_amp": 0.18, "tail_speed": 1.0},
     "wake": {"curl": 0.0, "body_y": -2.4, "head_y": -3.0, "ear_droop": -0.15, "eye_open": 0.15, "tail_amp": 1.15, "tail_speed": 5.5},
     "dance": {"curl": 0.0, "body_y": -0.8, "head_y": -1.2, "ear_droop": -0.1, "eye_open": 1.0, "tail_amp": 1.25, "tail_speed": 6.2},
     "hot": {"curl": 0.0, "body_y": 0.6, "head_y": 0.8, "ear_droop": 0.45, "eye_open": 0.82, "tail_amp": 0.45, "tail_speed": 3.4},
