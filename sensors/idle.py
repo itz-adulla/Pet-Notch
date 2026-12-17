@@ -39,3 +39,16 @@ def read_cursor_side():
         return 0
     except Exception:
         return 0
+
+
+def is_cursor_in_notch():
+    """True when cursor is near the top-center notch area (for hover name tag)."""
+    try:
+        user32 = ctypes.windll.user32
+        pt = wintypes.POINT()
+        if not user32.GetCursorPos(byref(pt)):
+            return False
+        width = max(1, user32.GetSystemMetrics(0))
+        return (0 <= pt.y <= 220) and (width * 0.25 <= pt.x <= width * 0.75)
+    except Exception:
+        return False

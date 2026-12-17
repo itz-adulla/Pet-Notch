@@ -35,6 +35,26 @@ DEFAULT_REACTION_TOGGLES = {
 }
 
 
+MOOD_LABELS = {
+    "idle": "Chill",
+    "sleep": "Sleeping",
+    "wake": "Perky",
+    "dance": "Vibing",
+    "hot": "Overheating",
+    "focus": "Focused",
+    "love": "Affectionate",
+    "tired": "Low Battery",
+    "night": "Late Night",
+    "eat": "Snack Time",
+    "sad": "Misses You",
+}
+
+
+def mood_label(state):
+    """Human-readable mood label for a pet state."""
+    return MOOD_LABELS.get(state, "Chill")
+
+
 def compute_stage(xp):
     """Returns 'kitten', 'young', or 'adult' from accumulated XP."""
     stage = "kitten"

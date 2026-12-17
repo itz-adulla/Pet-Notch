@@ -19,6 +19,36 @@ def _white_alpha(alpha_01):
     return f"#FFFFFF{a:02X}"
 
 
+def _black_alpha(alpha_01):
+    """Returns pure black with alpha (#000000AA) for smooth fade-outs."""
+    a = max(0, min(255, int(round(alpha_01 * 255))))
+    if a >= 254:
+        return BLACK
+    return f"#000000{a:02X}"
+
+
+def name_tag_bounds(canvas_w, name, s=1.0):
+    """Returns (x, y, tag_w, tag_h, label_txt) for the hover name tag."""
+    txt = (name or "Mochi").strip()[:10]
+    font_sz = 8 if s < 1.5 else 10
+    est_w = max(24.0, len(txt) * (font_sz * 0.56) + 8.0)
+    tag_w = min(canvas_w - 4.0, est_w)
+    tag_h = font_sz + 5.0
+    return 2.0, 2.0, tag_w, tag_h, txt
+
+
+def add_name_tag(shapes, canvas_w, name, s=1.0, alpha=1.0):
+    """Small rounded white name tag with thin black text and thin black outline."""
+    if alpha <= 0.02:
+        return
+    x, y, tw, th, txt = name_tag_bounds(canvas_w, name, s=s)
+    font_sz = 8 if s < 1.5 else 10
+    w_col = _white_alpha(alpha)
+    b_col = _black_alpha(alpha)
+    shapes.append(fenn.rect(_r(x), _r(y), _r(tw), _r(th), radius=4, fill=w_col, stroke=b_col, width=0.9))
+    shapes.append(fenn.label(_r(x + tw * 0.5), _r(y + th * 0.5), txt, size=font_sz, color=b_col, anchor="center", bold=False))
+
+
 def _r(val):
     """Quantizes coordinates to 0.05pt so idle frames deduplicate cleanly."""
     return round(val, 2)

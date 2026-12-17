@@ -11,6 +11,7 @@ from pet.shapes import (
     add_focus_beanie,
     add_head_and_ears,
     add_music_note,
+    add_name_tag,
     add_paws,
     add_pear_body,
     add_santa_cap,
@@ -103,7 +104,8 @@ def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted):
         shapes.append(fenn.label(_r(hx + hr + 4.5 * s), _r(hy - 4.0 * s), "?", size=max(9, int(round(10 * s))), color=WHITE, anchor="center", bold=True))
 
 
-def render_compact_cat(w, h, pose, muted=False, equipped_hat=None, canvas_id="tile_pet", tooltip=None):
+def render_compact_cat(w, h, pose, muted=False, equipped_hat=None,
+                       name_tag=None, name_tag_alpha=0.0, canvas_id="tile_pet", tooltip=None):
     """Simplified smooth white cat head (head + ears + oval eyes + whiskers) for small sizes."""
     s = min(w, h) / 34.0
     hr = 9.0 * s
@@ -120,18 +122,24 @@ def render_compact_cat(w, h, pose, muted=False, equipped_hat=None, canvas_id="ti
     elif not muted and pose["state"] == "sleep":
         shapes.append(fenn.label(_r(hx + hr * 0.9), _r(hy - hr * 0.8), "z", size=max(8, int(round(8 * s))), color=WHITE, anchor="center", bold=True))
 
+    if name_tag and name_tag_alpha > 0.02:
+        add_name_tag(shapes, w, name_tag, s=s, alpha=name_tag_alpha)
+
     return fenn.canvas(h, shapes, width=w, id=canvas_id, tooltip=tooltip)
 
 
 def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
-                      equipped_hat=None, canvas_id="pet_canvas", tooltip=None):
+                      equipped_hat=None, name_tag=None, name_tag_alpha=0.0,
+                      canvas_id="pet_canvas", tooltip=None):
     """Renders the smooth pure-white normal cat onto a Fenn Canvas."""
     w = max(32, int(width or 104))
     h = max(32, int(height or 36))
 
     if compact:
         return render_compact_cat(
-            w, h, pose, muted=muted, equipped_hat=equipped_hat, canvas_id=canvas_id, tooltip=tooltip,
+            w, h, pose, muted=muted, equipped_hat=equipped_hat,
+            name_tag=name_tag, name_tag_alpha=name_tag_alpha,
+            canvas_id=canvas_id, tooltip=tooltip,
         )
 
     head_mult, body_mult = _STAGE_SCALE.get(stage, (0.98, 0.96))
@@ -181,5 +189,9 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
 
     # 7. Floating mood overlays
     _add_state_overlays(shapes, hx, hy, hr, s, pose, muted)
+
+    # 8. Optional transient hover name tag (top-left, fades after ~3s)
+    if name_tag and name_tag_alpha > 0.02:
+        add_name_tag(shapes, w, name_tag, s=s, alpha=name_tag_alpha)
 
     return fenn.canvas(h, shapes, width=w, id=canvas_id, tooltip=tooltip)
