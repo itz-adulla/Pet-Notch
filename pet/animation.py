@@ -1,27 +1,202 @@
-"""Frame-based animation sequencer with low-CPU idle pacing."""
+"""Parametric animation, easing, blink envelopes, and state blending."""
 
+import math
 import time
+
+BLEND_DURATION = 0.28   # 280 ms smooth blend between states
+BLINK_DURATION = 0.12   # 120 ms smooth eyelid close/open
+
+
+def clamp(v, lo, hi):
+    return lo if v < lo else (hi if v > hi else v)
+
+
+def lerp(a, b, t):
+    return a + (b - a) * t
+
+
+def ease_in_out(t):
+    t = clamp(t, 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def ease_out(t):
+    t = clamp(t, 0.0, 1.0)
+    inv = 1.0 - t
+    return 1.0 - inv * inv
+
+
+# Target pose parameters per state:
+# curl: 0 (sitting) -> 1 (curled sleeping ball)
+# body_y: vertical offset in normalized units
+# head_y: vertical offset of head
+# ear_droop: 0 (perky) -> 1 (droopy)
+# eye_open: 0 (closed) -> 1 (open)
+# mouth_mode: 0 (smile), 1 (open/pant/yawn), 2 (sad)
+# tail_amp, tail_speed: tail sine amplitude and angular frequency
+_STATE_POSES = {
+    "idle": {"curl": 0.0, "body_y": 0.0, "head_y": 0.0, "ear_droop": 0.0, "eye_open": 1.0, "tail_amp": 0.75, "tail_speed": 2.1},
+    "sleep": {"curl": 1.0, "body_y": 3.0, "head_y": 5.5, "ear_droop": 0.65, "eye_open": 0.0, "tail_amp": 0.18, "tail_speed": 1.0},
+    "wake": {"curl": 0.0, "body_y": -2.4, "head_y": -3.0, "ear_droop": -0.15, "eye_open": 0.15, "tail_amp": 1.15, "tail_speed": 5.5},
+    "dance": {"curl": 0.0, "body_y": -0.8, "head_y": -1.2, "ear_droop": -0.1, "eye_open": 1.0, "tail_amp": 1.25, "tail_speed": 6.2},
+    "hot": {"curl": 0.0, "body_y": 0.6, "head_y": 0.8, "ear_droop": 0.45, "eye_open": 0.82, "tail_amp": 0.45, "tail_speed": 3.4},
+    "focus": {"curl": 0.0, "body_y": 0.3, "head_y": 0.6, "ear_droop": 0.05, "eye_open": 0.92, "tail_amp": 0.30, "tail_speed": 1.5},
+    "love": {"curl": 0.0, "body_y": -1.0, "head_y": -1.4, "ear_droop": -0.12, "eye_open": 0.15, "tail_amp": 1.20, "tail_speed": 5.2},
+    "tired": {"curl": 0.25, "body_y": 1.2, "head_y": 1.6, "ear_droop": 0.85, "eye_open": 0.42, "tail_amp": 0.22, "tail_speed": 1.1},
+    "night": {"curl": 0.15, "body_y": 0.9, "head_y": 1.2, "ear_droop": 0.55, "eye_open": 0.45, "tail_amp": 0.28, "tail_speed": 1.2},
+    "eat": {"curl": 0.0, "body_y": 0.2, "head_y": 0.5, "ear_droop": 0.0, "eye_open": 0.30, "tail_amp": 1.0, "tail_speed": 4.8},
+    "sad": {"curl": 0.20, "body_y": 1.4, "head_y": 1.8, "ear_droop": 0.95, "eye_open": 0.55, "tail_amp": 0.15, "tail_speed": 0.9},
+}
 
 
 class PetAnimator:
-    """Advances animation frames at ~8-10 fps when active, slower when idle/sleep."""
+    """Continuous time-based parametric animator with smooth state blending."""
 
     def __init__(self):
-        self.frame = 0
-        self.last_tick = time.monotonic()
-
-    def step(self, state):
-        """Returns (advanced: bool, sleep_hint: float) for the main loop."""
         now = time.monotonic()
-        if state in ("wake", "dance", "love", "eat", "hot"):
-            interval = 0.11  # ~9 fps for expressive animations
-        elif state in ("focus", "idle", "tired", "night", "sad"):
-            interval = 0.18  # ~5.5 fps for gentle idle/blink/tail swish
-        else:  # sleep
-            interval = 0.50  # ~2 fps for sleeping Z's
+        self.last_time = now
+        self.phase = 0.0
+        self.tail_phase = 0.0
 
-        if now - self.last_tick >= interval:
-            self.last_tick = now
-            self.frame = (self.frame + 1) % 10000
-            return True, interval
-        return False, max(0.02, interval - (now - self.last_tick))
+        self.from_state = "idle"
+        self.to_state = "idle"
+        self.blend_start = now
+        self.blend_t = 1.0
+
+        self.cursor_smoothed = 0.0
+        self.cursor_target = 0.0
+
+        self.next_blink_at = now + 3.4
+        self.blink_start = 0.0
+        self.next_twitch_at = now + 4.8
+        self.twitch_start = 0.0
+        self.twitch_side = 1
+
+        self.state_entered_at = now
+        self.pose = dict(_STATE_POSES["idle"])
+
+    def set_state(self, state, cursor_side=0):
+        now = time.monotonic()
+        self.cursor_target = float(clamp(cursor_side, -1.0, 1.0))
+        if state != self.to_state:
+            self.from_state = self.to_state
+            self.to_state = state
+            self.blend_start = now
+            self.blend_t = 0.0
+            self.state_entered_at = now
+
+    def is_high_motion(self):
+        """True while ~30 fps is worthwhile (transitions, blinks, active states)."""
+        now = time.monotonic()
+        if self.blend_t < 1.0:
+            return True
+        if abs(self.cursor_smoothed - self.cursor_target) > 0.02:
+            return True
+        if self.blink_start > 0.0 and (now - self.blink_start) <= BLINK_DURATION:
+            return True
+        if self.twitch_start > 0.0 and (now - self.twitch_start) <= 0.24:
+            return True
+        return self.to_state in ("dance", "love", "wake", "eat", "hot", "focus")
+
+    def recommended_interval(self):
+        """Adaptive tick interval: ~30 fps when moving, ~6-10 fps when calm/sleeping."""
+        if self.is_high_motion():
+            return 0.033
+        if self.to_state in ("sleep", "tired", "night", "sad"):
+            return 0.16
+        return 0.085  # ~12 fps for gentle breathing & tail flow in idle
+
+    def step(self):
+        """Advances parametric pose using real elapsed dt. Returns pose dict."""
+        now = time.monotonic()
+        dt = clamp(now - self.last_time, 0.001, 0.25)
+        self.last_time = now
+        self.phase += dt
+
+        # Smooth state blend over 280 ms
+        if self.blend_t < 1.0:
+            raw_t = (now - self.blend_start) / BLEND_DURATION
+            self.blend_t = clamp(raw_t, 0.0, 1.0)
+        k = ease_in_out(self.blend_t)
+
+        src = _STATE_POSES.get(self.from_state, _STATE_POSES["idle"])
+        dst = _STATE_POSES.get(self.to_state, _STATE_POSES["idle"])
+
+        for key in src:
+            self.pose[key] = lerp(src[key], dst[key], k)
+
+        # Accumulate tail phase smoothly so speed changes never jump backwards
+        self.tail_phase += dt * self.pose["tail_speed"]
+
+        # Exponential ease-out for cursor head-following
+        cur_alpha = 1.0 - math.exp(-dt * 8.0)
+        self.cursor_smoothed += (self.cursor_target - self.cursor_smoothed) * cur_alpha
+
+        # Smooth 120 ms blink envelope
+        if self.to_state in ("idle", "focus", "hot", "tired", "night", "sad", "dance"):
+            if self.blink_start == 0.0 and now >= self.next_blink_at:
+                self.blink_start = now
+            if self.blink_start > 0.0:
+                b_elapsed = now - self.blink_start
+                if b_elapsed >= BLINK_DURATION:
+                    self.blink_start = 0.0
+                    self.next_blink_at = now + 3.6 + (self.phase % 1.8)
+                    blink_factor = 1.0
+                else:
+                    half = BLINK_DURATION * 0.5
+                    if b_elapsed < half:
+                        blink_factor = 1.0 - ease_in_out(b_elapsed / half)
+                    else:
+                        blink_factor = ease_in_out((b_elapsed - half) / half)
+            else:
+                blink_factor = 1.0
+        else:
+            self.blink_start = 0.0
+            blink_factor = 1.0
+
+        # Occasional eased ear twitch (240 ms)
+        if self.twitch_start == 0.0 and now >= self.next_twitch_at:
+            self.twitch_start = now
+            self.twitch_side = -self.twitch_side
+        ear_twitch = 0.0
+        if self.twitch_start > 0.0:
+            tw_elapsed = now - self.twitch_start
+            if tw_elapsed >= 0.24:
+                self.twitch_start = 0.0
+                self.next_twitch_at = now + 4.5 + (self.phase % 2.4)
+            else:
+                ear_twitch = math.sin(math.pi * (tw_elapsed / 0.24))
+
+        # Continuous state motions
+        st = self.to_state
+        breath = math.sin(self.phase * (1.8 if st == "sleep" else 2.6))
+        dance_sway = math.sin(self.phase * 6.2) if st == "dance" else 0.0
+        dance_hop = abs(math.sin(self.phase * 6.2)) if st == "dance" else 0.0
+        wake_hop = abs(math.sin(self.phase * 7.5)) if st == "wake" else 0.0
+        chomp = (0.5 + 0.5 * math.sin(self.phase * 12.0)) if st == "eat" else 0.0
+        pant = (0.5 + 0.5 * math.sin(self.phase * 9.0)) if st == "hot" else 0.0
+        yawn = (0.5 + 0.5 * math.sin(self.phase * 2.2)) if st == "night" else 0.0
+
+        return {
+            "state": st,
+            "prev_state": self.from_state,
+            "blend": k,
+            "phase": self.phase,
+            "state_age": max(0.0, now - self.state_entered_at),
+            "tail_phase": self.tail_phase,
+            "tail_amp": self.pose["tail_amp"],
+            "curl": self.pose["curl"],
+            "body_y": self.pose["body_y"] - dance_hop * 1.8 - wake_hop * 3.0,
+            "head_y": self.pose["head_y"] - dance_hop * 2.1 - wake_hop * 3.4,
+            "head_x": self.cursor_smoothed * 1.8 + dance_sway * 2.2,
+            "body_x": dance_sway * 0.9,
+            "breath": breath,
+            "eye_open": self.pose["eye_open"] * blink_factor,
+            "ear_droop": self.pose["ear_droop"],
+            "ear_twitch": ear_twitch,
+            "ear_twitch_side": self.twitch_side,
+            "cursor_x": self.cursor_smoothed,
+            "chomp": chomp,
+            "pant": pant,
+            "yawn": yawn,
+        }

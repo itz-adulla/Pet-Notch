@@ -19,7 +19,7 @@ for _stream in (sys.stdout, sys.stdin):
 
 import fenn
 from pet.animation import PetAnimator
-from pet.sprites import render_pet_canvas
+from pet.render import render_pet_canvas
 from pet.states import (
     DEFAULT_REACTION_TOGGLES,
     PetStateMachine,
@@ -152,6 +152,7 @@ def _refresh_state():
         focus_active=runtime["focus_active"],
         ignored_days=_ignored_days(),
     )
+    animator.set_state(runtime["state"], cursor_side=runtime["sensors"].get("cursor_side", 0))
 
 
 def _update_growth(dt_sec):
@@ -188,28 +189,26 @@ def _update_growth(dt_sec):
         runtime["last_save_ts"] = time.monotonic()
 
 
-def build_tile_view():
+def build_tile_view(pose):
     sz = runtime["tile_size"]
     w = int(runtime["tile_w"] or (44 if sz == "small" else 104))
     h = int(runtime["tile_h"] or (104 if sz == "large" else 36))
     stage = compute_stage(int(pet_data.get("xp", 0)))
     state = runtime["state"]
-    glance = int(runtime["sensors"].get("cursor_side", 0))
-    sad = _ignored_days() >= 3.0
     name = pet_data.get("name") or "Mochi"
     tip = f"{name} ({stage}) · {state} — Click to pet"
 
     if sz == "small":
         return render_pet_canvas(
-            w, h, stage, state, animator.frame, glance=glance,
-            muted=pet_data["muted"], sad_ignored=sad, canvas_id="tile_pet", tooltip=tip,
+            w, h, stage, pose, compact=True,
+            muted=pet_data["muted"], canvas_id="tile_pet", tooltip=tip,
         )
 
     if sz == "large":
         can_h = max(32, h - 28)
         cat_can = render_pet_canvas(
-            w, can_h, stage, state, animator.frame, glance=glance,
-            muted=pet_data["muted"], sad_ignored=sad, canvas_id="tile_pet", tooltip=tip,
+            w, can_h, stage, pose, compact=False,
+            muted=pet_data["muted"], canvas_id="tile_pet", tooltip=tip,
         )
         return fenn.column([
             cat_can,
@@ -224,8 +223,8 @@ def build_tile_view():
     btn_area = 30
     can_w = max(48, w - btn_area - 4)
     cat_can = render_pet_canvas(
-        can_w, h, stage, state, animator.frame, glance=glance,
-        muted=pet_data["muted"], sad_ignored=sad, canvas_id="tile_pet", tooltip=tip,
+        can_w, h, stage, pose, compact=False,
+        muted=pet_data["muted"], canvas_id="tile_pet", tooltip=tip,
     )
     return fenn.row([
         cat_can,
@@ -236,20 +235,18 @@ def build_tile_view():
     ], gap=4, align="center")
 
 
-def build_page_view():
+def build_page_view(pose):
     xp = int(pet_data.get("xp", 0))
     stage = compute_stage(xp)
     floor_xp, next_xp = xp_for_next_stage(xp)
     xp_frac = 1.0 if next_xp == floor_xp else max(0.0, min(1.0, (xp - floor_xp) / (next_xp - floor_xp)))
     name = pet_data.get("name") or "Mochi"
     state = runtime["state"]
-    glance = int(runtime["sensors"].get("cursor_side", 0))
-    sad = _ignored_days() >= 3.0
 
     can_w = max(240, int(runtime["page_w"]) - 32)
     cat_can = render_pet_canvas(
-        can_w, 128, stage, state, animator.frame, glance=glance,
-        muted=pet_data["muted"], sad_ignored=sad, canvas_id="page_pet",
+        can_w, 128, stage, pose, compact=False,
+        muted=pet_data["muted"], canvas_id="page_pet",
         tooltip=f"Click to pet {name}, or drop any file here to feed!",
     )
 
@@ -314,14 +311,15 @@ def build_page_view():
 
 
 def draw(force_page=False):
-    tile_node = build_tile_view()
+    pose = animator.step()
+    tile_node = build_tile_view(pose)
     tile_str = json.dumps(tile_node, sort_keys=True)
     if tile_str != last_sent["tile"]:
         last_sent["tile"] = tile_str
         fenn.emit({"type": "tile", "view": json.loads(tile_str)})
 
     if app.page_open or force_page:
-        page_node = build_page_view()
+        page_node = build_page_view(pose)
         page_str = json.dumps(page_node, sort_keys=True)
         if page_str != last_sent["page"] or force_page:
             last_sent["page"] = page_str
@@ -473,13 +471,13 @@ def on_shutdown(_):
 
 
 def anim_tick():
-    advanced, _ = animator.step(runtime["state"])
-    if advanced:
-        _refresh_state()
-        draw()
+    _refresh_state()
+    if app._timers:
+        app._timers[0][1] = animator.recommended_interval()
+    draw()
 
 
-app.every(0.11, anim_tick)
+app.every(0.085, anim_tick)
 _refresh_state()
 draw(force_page=True)
 threading.Thread(target=sensor_loop, daemon=True).start()

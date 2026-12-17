@@ -1,7 +1,7 @@
-"""Notch Pet 1-bit sprites, state machine, and frame animator."""
+"""Notch Pet smooth vector shapes, state machine, and parametric animator."""
 
 from pet.animation import PetAnimator
-from pet.sprites import render_pet_canvas
+from pet.render import render_pet_canvas
 from pet.states import (
     ALL_STATES,
     DEFAULT_REACTION_TOGGLES,
