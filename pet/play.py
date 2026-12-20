@@ -23,14 +23,14 @@ class YarnPlayController:
         self.spin = 0.0
         self.squash = 0.0
 
-        self.pounce_until = 0.0
-        self.bat_cooldown_until = 0.0
+        self.pounce_rem = 0.0
+        self.bat_cooldown_rem = 0.0
         self.play_seconds = 0.0
-        self.tired_until = 0.0
+        self.tired_rem = 0.0
         self.last_session_ts = 0.0
 
     def is_tired(self):
-        return time.monotonic() < self.tired_until
+        return self.tired_rem > 0.0
 
     def hit_test(self, nx, ny):
         """True if normalized canvas click (nx, ny) hits near the yarn ball."""
@@ -68,21 +68,23 @@ class YarnPlayController:
         return True
 
     def is_moving(self):
-        now = time.monotonic()
         return (
             abs(self.vx) > 0.015
             or abs(self.vy) > 0.015
             or self.squash > 0.03
-            or now < self.pounce_until
+            or self.pounce_rem > 0.0
         )
 
     def step(self, dt):
         """Advances yarn physics using elapsed dt. Returns state dict for animation & render."""
-        now = time.monotonic()
-        tired = now < self.tired_until
-        if not tired and self.tired_until > 0.0:
-            self.tired_until = 0.0
-            self.play_seconds = 0.0
+        if self.tired_rem > 0.0:
+            self.tired_rem = max(0.0, self.tired_rem - dt)
+            if self.tired_rem == 0.0:
+                self.play_seconds = 0.0
+        tired = self.tired_rem > 0.0
+
+        self.pounce_rem = max(0.0, self.pounce_rem - dt)
+        self.bat_cooldown_rem = max(0.0, self.bat_cooldown_rem - dt)
 
         moving_before = self.is_moving()
         self.squash = max(0.0, self.squash - dt * 5.2)
@@ -130,23 +132,23 @@ class YarnPlayController:
                 and abs(self.bx - 0.44) <= 0.13
                 and self.by >= 0.52
                 and (abs(self.vx) > 0.10 or abs(self.vy) > 0.10)
-                and now >= self.bat_cooldown_until
+                and self.bat_cooldown_rem <= 0.0
             ):
                 dir_out = 1.0 if self.bx >= 0.44 else -1.0
                 self.vx = dir_out * 1.18
                 self.vy = -0.92
                 self.squash = 0.65
-                self.pounce_until = now + 0.28
-                self.bat_cooldown_until = now + 1.0
+                self.pounce_rem = 0.28
+                self.bat_cooldown_rem = 1.0
 
             # Track continuous play duration toward 60s fatigue
             if not tired:
                 self.play_seconds += dt
                 if self.play_seconds >= PLAY_FATIGUE_SEC:
-                    self.tired_until = now + TIRED_REST_SEC
+                    self.tired_rem = TIRED_REST_SEC
 
         actively_playing = self.is_moving()
-        pouncing = now < self.pounce_until
+        pouncing = self.pounce_rem > 0.0
         crouching = actively_playing and not pouncing and abs(self.bx - 0.44) < 0.25
 
         return {
