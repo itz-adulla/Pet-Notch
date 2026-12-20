@@ -101,10 +101,9 @@ def _draw_bunny_headband(shapes, hx, hy, hr, s):
         my = by - 2.6 * s
         tx = hx + side * hr * 0.42
         ty = by - 4.7 * s
-        for px, py, r in ((bx, by, 1.05 * s), (mx, my, 1.15 * s), (tx, ty, 0.95 * s)):
-            shapes.append(fenn.circle(_r(px), _r(py), _r(r), fill=WHITE, stroke=BLACK, width=thin))
-        for px, py, r in ((bx, by, 1.0 * s), (mx, my, 1.1 * s), (tx, ty, 0.9 * s)):
-            shapes.append(fenn.circle(_r(px), _r(py), _r(r), fill=WHITE))
+        # Black outer casing first, then solid white fill on top so zero inner seams show
+        shapes.append(fenn.line([[_r(bx), _r(by)], [_r(mx), _r(my)], [_r(tx), _r(ty)]], color=BLACK, width=_r(2.0 * s + thin * 1.6)))
+        shapes.append(fenn.line([[_r(bx), _r(by)], [_r(mx), _r(my)], [_r(tx), _r(ty)]], color=WHITE, width=_r(2.0 * s)))
 
 
 def _draw_leaf_sprout(shapes, hx, hy, hr, s):
