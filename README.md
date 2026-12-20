@@ -33,7 +33,7 @@ A smooth, Dynamic Island-style **pure white (`#FFFFFF`) vector cat** with `#0000
 | `wake` | Return from sleep: happy hop + white `!` |
 | `dance` | Media playing: smooth swaying bounce + white music note |
 | `hot` | CPU ≥ 85% for 8+ sec: panting + smooth white teardrop sweat |
-| `focus` | 25m Focus timer (or IDE window): small white beanie between ears |
+| `focus` | Focus timer (or IDE window): attentive calm focused pose |
 | `love` | Click cat: `^ ^` eyes + smooth white vector hearts |
 | `tired` | Laptop battery < 20% unplugged: droopy eyes + minimal white battery icon |
 | `night` | 1:00 AM–5:00 AM: sleepy yawn |

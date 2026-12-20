@@ -13,7 +13,6 @@ from pet.shapes import (
     add_curled_tail,
     add_face_cutouts,
     add_fish_treat,
-    add_focus_beanie,
     add_head_and_ears,
     add_lightning_bolt,
     add_music_note,
@@ -37,10 +36,7 @@ _STAGE_SCALE = {
 
 
 def _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=None, compact=False):
-    """Draws at most ONE headpiece (sleep santa cap > seasonal costume > focus beanie)."""
-    if equipped_hat == "beanie":
-        add_focus_beanie(shapes, hx, hy, hr, s)
-        return
+    """Draws at most ONE headpiece (sleep santa cap > seasonal costume)."""
     if equipped_hat == "santa":
         add_santa_cap(shapes, hx, hy, hr, s, 1.0, pose["breath"])
         return
@@ -53,10 +49,6 @@ def _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=None, compact=False
     costume_id = pose.get("costume")
     if costume_id:
         add_event_costume(shapes, costume_id, hx, hy, hr, s, breath=pose["breath"], compact=compact)
-        return
-
-    if pose["state"] == "focus":
-        add_focus_beanie(shapes, hx, hy, hr, s)
 
 
 def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted):

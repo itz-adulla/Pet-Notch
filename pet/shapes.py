@@ -245,23 +245,6 @@ def add_santa_cap(shapes, hx, hy, hr, s, settle, breath):
     shapes.append(fenn.circle(_r(tip_x), _r(tip_y), _r(1.45 * s), fill=WHITE, stroke=BLACK, width=thin))
 
 
-def add_focus_beanie(shapes, hx, hy, hr, s):
-    """Simple small beanie sitting cleanly between the ears for focus state."""
-    thin = _thin(s)
-    brim_y = hy - hr * 0.76
-    dome_r = hr * 0.42
-    shapes.append(fenn.circle(_r(hx), _r(brim_y - dome_r * 0.15), _r(dome_r), fill=WHITE, stroke=BLACK, width=thin))
-    brim_w = dome_r * 2.05
-    shapes.append(fenn.line([
-        [_r(hx - brim_w * 0.5), _r(brim_y + 0.35 * s)],
-        [_r(hx + brim_w * 0.5), _r(brim_y + 0.35 * s)],
-    ], color=BLACK, width=_r(max(1.0, 1.3 * s))))
-    shapes.append(fenn.line([
-        [_r(hx - brim_w * 0.48), _r(brim_y - 0.65 * s)],
-        [_r(hx + brim_w * 0.48), _r(brim_y - 0.65 * s)],
-    ], color=WHITE, width=_r(max(1.0, 1.3 * s))))
-
-
 def add_speech_bubble(shapes, bx, by, label_txt, s, alpha=1.0):
     """Small white speech bubble with thin black outline."""
     if alpha <= 0.03:

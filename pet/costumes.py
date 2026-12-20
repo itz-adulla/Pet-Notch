@@ -221,19 +221,52 @@ def _draw_beret(shapes, hx, hy, hr, s):
 
 
 def _draw_witch_hat(shapes, hx, hy, hr, s):
-    """Halloween: classic wide-brim pointed crooked witch hat."""
+    """Halloween: classic wide curved-brim witch hat with bent spire & buckle band."""
     thin = _thin(s)
-    brim_y = hy - hr * 0.78
+    brim_y = hy - hr * 0.76
     cw = hr * 0.42
-    bw = hr * 1.32
-    tip_x = hx + hr * 0.45
-    tip_y = brim_y - 5.8 * s
-    pts = [[_r(hx - cw), _r(brim_y)], [_r(hx + cw), _r(brim_y)], [_r(tip_x), _r(tip_y)]]
-    shapes.append(fenn.polygon(pts, fill=WHITE))
-    shapes.append(fenn.line(pts, color=BLACK, width=thin, closed=True))
-    shapes.append(fenn.line([[_r(hx - cw * 0.92), _r(brim_y - 0.85 * s)], [_r(hx + cw * 0.92), _r(brim_y - 0.85 * s)]], color=BLACK, width=_r(max(1.0, 1.3 * s))))
-    shapes.append(fenn.line([[_r(hx - bw * 0.5), _r(brim_y)], [_r(hx + bw * 0.5), _r(brim_y)]], color=BLACK, width=_r(max(1.2, 1.55 * s))))
-    shapes.append(fenn.line([[_r(hx - bw * 0.45), _r(brim_y)], [_r(hx + bw * 0.45), _r(brim_y)]], color=WHITE, width=_r(max(0.7, 0.9 * s))))
+    bend_x = hx - hr * 0.04
+    bend_y = brim_y - 3.6 * s
+    tip_x = hx + hr * 0.58
+    tip_y = brim_y - 5.2 * s
+
+    # 1. Bent two-segment spire (lower flared cone + curved crooked top tip)
+    low_pts = [
+        [_r(hx - cw), _r(brim_y)],
+        [_r(hx + cw), _r(brim_y)],
+        [_r(bend_x + cw * 0.38), _r(bend_y)],
+        [_r(bend_x - cw * 0.38), _r(bend_y)],
+    ]
+    top_pts = [
+        [_r(bend_x - cw * 0.36), _r(bend_y)],
+        [_r(bend_x + cw * 0.38), _r(bend_y + 0.25 * s)],
+        [_r(tip_x), _r(tip_y)],
+    ]
+    shapes.append(fenn.polygon(low_pts, fill=WHITE))
+    shapes.append(fenn.polygon(top_pts, fill=WHITE))
+
+    # Crisp continuous outer silhouette outline (left edge -> bend -> tip -> right edge)
+    shapes.append(fenn.line([
+        [_r(hx - cw), _r(brim_y)],
+        [_r(bend_x - cw * 0.38), _r(bend_y)],
+        [_r(tip_x), _r(tip_y)],
+        [_r(bend_x + cw * 0.38), _r(bend_y + 0.25 * s)],
+        [_r(hx + cw), _r(brim_y)],
+    ], color=BLACK, width=thin))
+
+    # 2. Classic black hatband + tiny white buckle
+    shapes.append(fenn.rect(_r(hx - cw * 0.88), _r(brim_y - 1.25 * s), _r(cw * 1.76), _r(1.0 * s), fill=BLACK))
+    shapes.append(fenn.rect(_r(hx - 0.8 * s), _r(brim_y - 1.2 * s), _r(1.6 * s), _r(0.95 * s), fill=WHITE, stroke=BLACK, width=_r(max(0.5, 0.55 * s))))
+
+    # 3. Gracefully arched wide brim with clean black border
+    bw = hr * 1.48
+    brim_pts = [
+        [_r(hx - bw * 0.5), _r(brim_y - 0.4 * s)],
+        [_r(hx), _r(brim_y + 0.45 * s)],
+        [_r(hx + bw * 0.5), _r(brim_y - 0.4 * s)],
+    ]
+    shapes.append(fenn.line(brim_pts, color=BLACK, width=_r(max(1.3, 1.85 * s))))
+    shapes.append(fenn.line(brim_pts, color=WHITE, width=_r(max(0.75, 1.05 * s))))
 
 
 def _draw_harvest_hat(shapes, hx, hy, hr, s):
