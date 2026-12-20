@@ -2,6 +2,7 @@
 
 from pet.animation import PetAnimator
 from pet.behaviors import IDLE_BEHAVIORS, BehaviorController
+from pet.interactions import FeedController, HoldPetController, PlayController, is_image_path
 from pet.mood import MoodBlender, add_mood, check_reunion_kind, decay_mood_active, mood_label_from_score
 from pet.render import render_pet_canvas
 from pet.states import (
@@ -15,6 +16,10 @@ from pet.states import (
 __all__ = [
     "PetAnimator",
     "BehaviorController",
+    "FeedController",
+    "HoldPetController",
+    "PlayController",
+    "is_image_path",
     "MoodBlender",
     "IDLE_BEHAVIORS",
     "add_mood",

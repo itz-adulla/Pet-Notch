@@ -182,6 +182,17 @@ def add_paws(shapes, bx, bottom_y, s, curl, pose=None, hx=0.0, hy=0.0):
                 [_r(bx + 2.6 * s), _r(top_y - 1.0 * s)],
                 [_r(fx), _r(py)],
             ], color=WHITE, width=_r(pw * 1.35)))
+        elif pose.get("state") == "eat" and pose.get("eat_kind") == "full" and side == 1:
+            # Rubs belly gently when full
+            custom_right = True
+            rub = math.sin(pose["phase"] * 7.0) * 1.2 * s
+            fx = bx + 0.6 * s + rub
+            py = bottom_y - 3.6 * s
+            shapes.append(fenn.line([
+                [_r(bx + 3.0 * s), _r(top_y - 0.8 * s)],
+                [_r(fx), _r(py)],
+            ], color=WHITE, width=_r(pw * 1.2)))
+            shapes.append(fenn.arc(_r(fx), _r(py), _r(pw * 1.05), -60, 120, color=BLACK, width=thin))
         elif beh == "knock" and side == 1 and 0.30 <= prog <= 0.68:
             custom_right = True
             swipe = math.sin(((prog - 0.30) / 0.38) * math.pi)
@@ -212,7 +223,6 @@ def add_knock_object(shapes, bx, bottom_y, max_w, s, pose):
     if pose.get("behavior") != "knock":
         return
     prog = pose.get("beh_prog", 0.0)
-    env = pose.get("beh_env", 0.0)
     thin = _thin(s)
 
     obj_r = 2.0 * s
@@ -225,7 +235,6 @@ def add_knock_object(shapes, bx, bottom_y, max_w, s, pose):
     else:
         fall_t = min(1.0, (prog - 0.48) / 0.48)
         ox = start_x + fall_t * 14.0 * s
-        # Small bounce then drop out of view
         if fall_t < 0.45:
             b = math.sin((fall_t / 0.45) * math.pi)
             oy = ground_y - b * 2.5 * s
@@ -236,10 +245,84 @@ def add_knock_object(shapes, bx, bottom_y, max_w, s, pose):
     if ox - obj_r > max_w or oy - obj_r > bottom_y + 12.0 * s:
         return
 
-    # Fade cleanly in at start via scale
     r_vis = obj_r * (min(1.0, prog / 0.15) if prog < 0.15 else 1.0)
     if r_vis > 0.4:
         shapes.append(fenn.circle(_r(ox), _r(oy), _r(r_vis), fill=WHITE, stroke=BLACK, width=thin))
+
+
+def add_fish_treat(shapes, fx, fy, s):
+    """Small white fish treat with thin black outline and tiny cut-out eye."""
+    thin = _thin(s)
+    # Tail fin
+    shapes.append(fenn.polygon([
+        [_r(fx + 2.2 * s), _r(fy)],
+        [_r(fx + 4.4 * s), _r(fy - 1.6 * s)],
+        [_r(fx + 4.4 * s), _r(fy + 1.6 * s)],
+    ], fill=WHITE))
+    shapes.append(fenn.line([
+        [_r(fx + 2.2 * s), _r(fy)],
+        [_r(fx + 4.4 * s), _r(fy - 1.6 * s)],
+        [_r(fx + 4.4 * s), _r(fy + 1.6 * s)],
+        [_r(fx + 2.2 * s), _r(fy)],
+    ], color=BLACK, width=thin))
+    # Smooth oval body
+    shapes.append(fenn.circle(_r(fx - 0.8 * s), _r(fy), _r(1.8 * s), fill=WHITE, stroke=BLACK, width=thin))
+    shapes.append(fenn.circle(_r(fx + 0.8 * s), _r(fy), _r(1.65 * s), fill=WHITE, stroke=BLACK, width=thin))
+    shapes.append(fenn.circle(_r(fx), _r(fy), _r(1.7 * s), fill=WHITE))
+    # Tiny black eye
+    shapes.append(fenn.circle(_r(fx - 1.3 * s), _r(fy - 0.35 * s), _r(max(0.45, 0.55 * s)), fill=BLACK))
+
+
+def add_yarn_ball(shapes, w, h, s, play):
+    """Tiny white yarn ball with thin black strand lines & squashy bounce."""
+    if not play or not play.get("yarn_visible") or play.get("mode") != "yarn":
+        return
+    bx = play["bx"] * w
+    by = play["by"] * h
+    sq = play.get("squash", 0.0)
+    r = 2.4 * s
+    thin = _r(max(0.55, 0.65 * s))
+
+    if sq > 0.04:
+        # Slight squashy impact silhouette from 2 horizontally offset circles
+        dx = r * sq * 0.6
+        shapes.append(fenn.circle(_r(bx - dx), _r(by), _r(r * (1.0 - sq * 0.25)), fill=WHITE, stroke=BLACK, width=thin))
+        shapes.append(fenn.circle(_r(bx + dx), _r(by), _r(r * (1.0 - sq * 0.25)), fill=WHITE, stroke=BLACK, width=thin))
+        shapes.append(fenn.circle(_r(bx), _r(by), _r(r * (1.0 - sq * 0.25)), fill=WHITE))
+    else:
+        shapes.append(fenn.circle(_r(bx), _r(by), _r(r), fill=WHITE, stroke=BLACK, width=thin))
+
+    # Thin curved yarn strand lines
+    shapes.append(fenn.arc(_r(bx - 0.4 * s), _r(by + 0.2 * s), _r(r * 0.65), -40, 120, color=BLACK, width=thin))
+    shapes.append(fenn.arc(_r(bx + 0.4 * s), _r(by - 0.2 * s), _r(r * 0.62), 140, 300, color=BLACK, width=thin))
+
+
+def add_laser_dot(shapes, w, h, s, phase, play):
+    """Small pure-white laser dot while key held / laser mode active."""
+    if not play or not play.get("laser_active"):
+        return
+    lx = play["lx"] * w
+    ly = play["ly"] * h
+    pulse = 1.0 + 0.2 * math.sin(phase * 14.0)
+    shapes.append(fenn.circle(_r(lx), _r(ly), _r(2.1 * s * pulse), stroke=WHITE, width=_r(max(0.6, 0.7 * s))))
+    shapes.append(fenn.circle(_r(lx), _r(ly), _r(1.15 * s), fill=WHITE))
+
+
+def add_purr_lines(shapes, bx, by, s, phase, purr_intensity):
+    """Soft thin white vibration lines hugging the body while purring."""
+    if purr_intensity <= 0.05:
+        return
+    col = _white_alpha(purr_intensity * (0.75 + 0.25 * math.sin(phase * 18.0)))
+    lw = _r(max(0.65, 0.75 * s))
+    vib = math.sin(phase * 28.0) * 0.35 * s * purr_intensity
+    for side in (-1, 1):
+        shapes.append(fenn.arc(
+            _r(bx + side * 7.8 * s + vib), _r(by - 0.8 * s),
+            _r(4.5 * s),
+            45 if side == 1 else 235,
+            135 if side == 1 else 315,
+            color=col, width=lw,
+        ))
 
 
 def add_head_and_ears(shapes, hx, hy, hr, s, ear_droop, ear_twitch, twitch_side):
@@ -355,6 +438,10 @@ def add_face_cutouts(shapes, hx, hy, hr, s, pose):
         for side in (-1, 1):
             ex = hx + side * sep + cur_x * 0.35
             shapes.append(fenn.arc(_r(ex), _r(eye_y + 0.6 * s), _r(1.65 * s), -65, 65, color=BLACK, width=_r(max(1.1, 1.35 * s))))
+    elif pose.get("purr_intensity", 0.0) > 0.45:
+        for side in (-1, 1):
+            ex = hx + side * sep + cur_x * 0.25
+            shapes.append(fenn.arc(_r(ex), _r(eye_y + 0.35 * s), _r(1.65 * s), -58, 58, color=BLACK, width=_r(max(1.0, 1.3 * s))))
     elif beh == "tail_chase" and beh_prog >= 0.72:
         # Dizzy squint eyes after spinning
         for side in (-1, 1):
@@ -398,10 +485,24 @@ def add_face_cutouts(shapes, hx, hy, hr, s, pose):
 
     # Small "w"-shaped mouth (or open mouth when panting/eating/yawning)
     mw = max(0.85, 1.0 * s)
-    if st == "hot" and pose["pant"] > 0.25:
+    if (st == "hot" or pose.get("play_tired")) and pose["pant"] > 0.25:
         shapes.append(fenn.circle(_r(nx), _r(ny + 1.7 * s), _r(1.15 * s * (0.65 + 0.35 * pose["pant"])), fill=BLACK))
     elif st == "eat":
-        shapes.append(fenn.circle(_r(nx), _r(ny + 1.6 * s), _r(1.25 * s * (0.35 + 0.65 * pose["chomp"])), fill=BLACK))
+        eat_p = pose.get("eat_prog", 0.0)
+        if pose.get("eat_kind") == "full":
+            shapes.append(fenn.arc(_r(nx), _r(ny + 2.4 * s), _r(1.4 * s), -55, 55, color=BLACK, width=_r(mw)))
+        elif 0.38 <= eat_p < 0.82:
+            # Chewing "nom nom" jaw movement
+            shapes.append(fenn.circle(_r(nx), _r(ny + 1.6 * s), _r(1.25 * s * (0.35 + 0.65 * pose["chomp"])), fill=BLACK))
+        elif eat_p >= 0.82:
+            # Licks lips at the end
+            lick_x = nx + math.sin(pose["phase"] * 10.0) * 0.9 * s
+            shapes.append(fenn.arc(_r(nx - 1.0 * s), _r(ny + 0.65 * s), _r(1.1 * s), 105, 240, color=BLACK, width=_r(mw)))
+            shapes.append(fenn.arc(_r(nx + 1.0 * s), _r(ny + 0.65 * s), _r(1.1 * s), 120, 255, color=BLACK, width=_r(mw)))
+            shapes.append(fenn.circle(_r(lick_x), _r(ny + 1.45 * s), _r(0.65 * s), fill=BLACK))
+        else:
+            shapes.append(fenn.arc(_r(nx - 1.0 * s), _r(ny + 0.65 * s), _r(1.1 * s), 105, 240, color=BLACK, width=_r(mw)))
+            shapes.append(fenn.arc(_r(nx + 1.0 * s), _r(ny + 0.65 * s), _r(1.1 * s), 120, 255, color=BLACK, width=_r(mw)))
     elif st == "night" and pose["yawn"] > 0.45:
         shapes.append(fenn.circle(_r(nx), _r(ny + 1.7 * s), _r(1.2 * s * pose["yawn"]), fill=BLACK))
     elif st in ("tired", "sad"):

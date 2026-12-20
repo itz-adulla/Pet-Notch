@@ -35,6 +35,7 @@ from sensors import (
     is_cursor_in_notch,
     read_active_window,
     read_cpu_and_battery,
+    read_cursor_norm,
     read_cursor_side,
     read_idle_seconds,
 )
@@ -279,14 +280,6 @@ def _update_growth(dt_sec):
         pet_data["xp"] = int(pet_data.get("xp", 0)) + 25
         fsm.trigger("wake", duration=4.0)
 
-    # Purr hold fallback (+1 mood per second while active)
-    if runtime["purr_active"] and dt_capped > 0.0:
-        runtime["purr_bucket"] += dt_capped
-        if runtime["purr_bucket"] >= 1.0:
-            pts = int(runtime["purr_bucket"])
-            runtime["purr_bucket"] -= pts
-            pet.add_mood(pet_data, pts)
-
     idle_sec = float(runtime["sensors"].get("idle_seconds", 0.0))
     if idle_sec < 120.0 and dt_capped > 0.0:
         pet_data["last_active_ts"] = time.time()
@@ -383,8 +376,8 @@ def build_page_view(pose):
     can_w = max(240, int(runtime["page_w"]) - 32)
     cat_can = render_pet_canvas(
         can_w, 120, stage, pose, compact=False,
-        muted=pet_data["muted"], canvas_id="page_pet",
-        tooltip=f"Click to pet {name}, or drop any file here to feed a treat!",
+        muted=pet_data["muted"], keys=True, canvas_id="page_pet",
+        tooltip=f"Click cat to pet, flick yarn ball, or hold Space/P (purr) or L (laser)!",
     )
 
     if runtime["focus_active"]:
@@ -393,9 +386,12 @@ def build_page_view(pose):
     else:
         focus_label = "Focus 25m"
 
+    laser_on = bool(pose.get("play", {}).get("laser_active"))
     controls = fenn.row([
         fenn.button("act_pet", label="Pet", icon="heart"),
         fenn.button("act_purr", label="Purring" if runtime["purr_active"] else "Purr", icon="hand-heart", primary=runtime["purr_active"]),
+        fenn.button("act_yarn", label="Yarn", icon="basketball"),
+        fenn.button("act_laser", label="Laser On" if laser_on else "Laser", icon="crosshair", primary=laser_on),
         fenn.button("act_focus", label=focus_label, icon="timer"),
         fenn.button(
             "act_mute",
@@ -404,7 +400,7 @@ def build_page_view(pose):
         ),
         fenn.spacer(),
         fenn.chips("page_tab", ["Stats", "Settings"], selected=runtime["page_tab"]),
-    ], gap=6, align="center")
+    ], gap=4, align="center")
 
     body = [cat_can, controls]
 
@@ -520,7 +516,15 @@ def build_page_view(pose):
 
 
 def draw(force_page=False):
-    pose = animator.step()
+    cx, cy = (None, None)
+    if animator.play.laser_active:
+        cx, cy = read_cursor_norm()
+    pose = animator.step(cursor_nx=cx, cursor_ny=cy)
+    purr_pts = animator.pop_mood_points()
+    if purr_pts > 0:
+        pet.add_mood(pet_data, purr_pts)
+    runtime["purr_active"] = animator.hold.holding
+
     tile_node = build_tile_view(pose)
     tile_str = json.dumps(tile_node, sort_keys=True)
     if tile_str != last_sent["tile"]:
@@ -611,6 +615,34 @@ def _open_stats_page():
     draw(force_page=True)
 
 
+def _handle_canvas_click(val, can_w, can_h):
+    """Handles clicks on tile_pet / page_pet: yarn flick, cat pet, or double-click hold-purr."""
+    if isinstance(val, dict) and can_w > 0 and can_h > 0:
+        nx = float(val.get("x", 0.0)) / can_w
+        ny = float(val.get("y", 0.0)) / can_h
+        # Click on or near yarn ball (or outer edge while playing) flicks the ball
+        if animator.play.hit_test_yarn(nx, ny) or (abs(nx - 0.44) > 0.24 and animator.play.mode == "yarn"):
+            animator.behaviors.note_interaction()
+            if animator.play.flick_yarn(nx, ny):
+                pet_data["play_sessions"] = int(pet_data.get("play_sessions", 0)) + 1
+                pet.add_mood(pet_data, 8)
+            _refresh_state()
+            save_pet_state(pet_data)
+            draw(force_page=app.page_open)
+            return
+
+    res = animator.hold.on_cat_click()
+    if res == "short_pet":
+        _pet_reaction()
+    else:
+        animator.behaviors.note_interaction()
+        if res == "hold_start":
+            pet.add_mood(pet_data, 1)
+        _refresh_state()
+        save_pet_state(pet_data)
+        draw(force_page=app.page_open)
+
+
 @app.on_message("event")
 def on_event(msg):
     eid = msg.get("id", "")
@@ -618,9 +650,8 @@ def on_event(msg):
     val = msg.get("value")
 
     if eid == "tile_pet" and kind == "click":
-        # Clicking visible name tag opens the Stats view; clicking cat pets it
+        can_w, can_h, compact = _tile_canvas_size()
         if _name_tag_alpha() > 0.05 and isinstance(val, dict):
-            can_w, can_h, compact = _tile_canvas_size()
             s = min(can_w, can_h) / 34.0 if compact else min(can_w / 50.0, can_h / 42.0)
             tx, ty, tw, th, _ = name_tag_bounds(can_w, pet_data.get("name") or "Mochi", s=s)
             cx = float(val.get("x", -1))
@@ -628,10 +659,35 @@ def on_event(msg):
             if tx <= cx <= tx + tw + 4 and ty <= cy <= ty + th + 4:
                 _open_stats_page()
                 return
-        _pet_reaction()
+        _handle_canvas_click(val, can_w, can_h)
         return
 
-    if eid in ("page_pet", "act_pet") and kind == "click":
+    if eid == "page_pet" and kind == "click":
+        can_w = max(240, int(runtime["page_w"]) - 32)
+        _handle_canvas_click(val, can_w, 120)
+        return
+
+    if eid == "page_pet" and kind == "key" and isinstance(val, dict):
+        key = str(val.get("key", ""))
+        if key in ("Space", "P"):
+            animator.hold.on_key_hold()
+            animator.behaviors.note_interaction()
+        elif key == "L":
+            nx, ny = read_cursor_norm()
+            if animator.play.pulse_laser(nx, ny):
+                pet_data["play_sessions"] = int(pet_data.get("play_sessions", 0)) + 1
+                pet.add_mood(pet_data, 8)
+                save_pet_state(pet_data)
+            animator.behaviors.note_interaction()
+        elif animator.play.laser_active and key in ("Left", "Right", "Up", "Down", "A", "D", "W", "S"):
+            dx = -0.06 if key in ("Left", "A") else (0.06 if key in ("Right", "D") else 0.0)
+            dy = -0.06 if key in ("Up", "W") else (0.06 if key in ("Down", "S") else 0.0)
+            animator.play.pulse_laser(animator.play.lx + dx, animator.play.ly + dy)
+        _refresh_state()
+        draw(force_page=app.page_open)
+        return
+
+    if eid == "act_pet" and kind == "click":
         _pet_reaction()
         return
     if eid == "open_stats" and kind == "click":
@@ -647,12 +703,25 @@ def on_event(msg):
         runtime["page_tab"] = int(val.get("index", 0) if isinstance(val, dict) else 0)
         runtime["reset_armed"] = False
     elif eid == "act_purr" and kind == "click":
-        runtime["purr_active"] = not runtime["purr_active"]
         animator.behaviors.note_interaction()
-        if runtime["purr_active"]:
+        if animator.hold.toggle_click_hold():
             pet.add_mood(pet_data, 1)
         _refresh_state()
         save_pet_state(pet_data)
+    elif eid == "act_yarn" and kind == "click":
+        animator.behaviors.note_interaction()
+        if animator.play.flick_yarn():
+            pet_data["play_sessions"] = int(pet_data.get("play_sessions", 0)) + 1
+            pet.add_mood(pet_data, 8)
+            save_pet_state(pet_data)
+        _refresh_state()
+    elif eid == "act_laser" and kind == "click":
+        animator.behaviors.note_interaction()
+        if animator.play.toggle_laser_mode():
+            pet_data["play_sessions"] = int(pet_data.get("play_sessions", 0)) + 1
+            pet.add_mood(pet_data, 8)
+            save_pet_state(pet_data)
+        _refresh_state()
     elif eid == "act_focus" and kind == "click":
         runtime["focus_active"] = not runtime["focus_active"]
         animator.behaviors.note_interaction()
@@ -716,13 +785,19 @@ def on_tile_click(_):
 
 @app.on_message("files")
 def on_files(msg):
-    # Do not read, move, or delete dropped files; only trigger the eat animation.
-    if msg.get("paths") and pet_data["toggles"].get("eat", True):
-        pet_data["last_care_ts"] = time.time()
-        pet_data["treats_fed"] = int(pet_data.get("treats_fed", 0)) + 1
+    # Never read, move, copy, or delete dropped files; check extension only.
+    paths = msg.get("paths") or []
+    if paths and pet_data["toggles"].get("eat", True):
         animator.behaviors.note_interaction()
-        pet.add_mood(pet_data, 10)
-        fsm.trigger("eat", duration=3.5)
+        accepted, kind, gain = animator.feed.feed(paths)
+        if accepted:
+            pet_data["last_care_ts"] = time.time()
+            pet_data["treats_fed"] = int(pet_data.get("treats_fed", 0)) + 1
+            pet.add_mood(pet_data, gain)
+            dur = 4.0 if kind == "fish" else 3.5
+        else:
+            dur = 2.6  # full: belly rub & refuse
+        fsm.trigger("eat", duration=dur)
         _refresh_state()
         save_pet_state(pet_data)
         draw(force_page=app.page_open)

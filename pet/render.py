@@ -3,21 +3,27 @@
 import math
 import fenn
 from pet.shapes import (
+    BLACK,
     WHITE,
     _r,
+    _thin,
     _white_alpha,
     add_curled_tail,
     add_face_cutouts,
+    add_fish_treat,
     add_focus_beanie,
     add_head_and_ears,
     add_knock_object,
+    add_laser_dot,
     add_music_note,
     add_name_tag,
     add_paws,
     add_pear_body,
+    add_purr_lines,
     add_santa_cap,
     add_sweat_drop,
     add_vector_heart,
+    add_yarn_ball,
 )
 
 # Growth stage body proportions
@@ -90,10 +96,16 @@ def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted):
         shapes.append(fenn.rect(_r(bx_i + 1.3 * s), _r(by_i + 1.2 * s), _r(2.0 * s), _r(2.0 * s), radius=_r(0.6 * s), fill=WHITE))
 
     elif st == "eat":
-        for i in range(3):
-            dx = (6.0 + i * 2.5) * s
-            dy = ((phase * 8.0 + i) % 3.5) * s
-            shapes.append(fenn.circle(_r(hx + dx), _r(hy + 2.0 * s + dy), _r(1.0 * s), fill=WHITE))
+        eat_p = pose.get("eat_prog", 0.0)
+        ek = pose.get("eat_kind", "plain")
+        if ek != "full":
+            if 0.35 <= eat_p < 0.85:
+                for i in range(3):
+                    dx = (6.0 + i * 2.5) * s
+                    dy = ((phase * 8.0 + i) % 3.5) * s
+                    shapes.append(fenn.circle(_r(hx + dx), _r(hy + 2.0 * s + dy), _r(1.0 * s), fill=WHITE))
+            if ek == "fish" and eat_p >= 0.78:
+                add_vector_heart(shapes, hx + hr + 4.0 * s, hy - hr * 0.4, 4.0 * s)
 
     elif st == "wake":
         ex_x = hx + hr + 4.5 * s
@@ -134,7 +146,7 @@ def render_compact_cat(w, h, pose, muted=False, equipped_hat=None,
 
 def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
                       equipped_hat=None, name_tag=None, name_tag_alpha=0.0,
-                      canvas_id="pet_canvas", tooltip=None):
+                      keys=None, canvas_id="pet_canvas", tooltip=None):
     """Renders the smooth pure-white normal cat onto a Fenn Canvas."""
     w = max(32, int(width or 104))
     h = max(32, int(height or 36))
@@ -192,14 +204,29 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     # 6. Single optional headpiece (white santa cap on sleep; beanie on focus)
     _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=equipped_hat)
 
-    # 7. Knock object (only during 'knock' idle behavior)
-    add_knock_object(shapes, bx, bottom_y, w, s, pose)
+    # 7. Purr vibration lines (when holding pet / releasing over 300ms)
+    add_purr_lines(shapes, bx, by, s, pose["phase"], pose.get("purr_intensity", 0.0))
 
-    # 8. Floating mood overlays
+    # 8. Food/treat before pounce catch during 'eat'
+    if pose.get("state") == "eat" and pose.get("eat_prog", 0.0) < 0.36:
+        ek = pose.get("eat_kind", "plain")
+        tx = min(w - 6.0 * s, bx + 11.5 * s)
+        ty = bottom_y - 1.4 * s
+        if ek == "fish":
+            add_fish_treat(shapes, tx, ty, s)
+        elif ek == "plain":
+            shapes.append(fenn.circle(_r(tx), _r(ty), _r(1.7 * s), fill=WHITE, stroke=BLACK, width=_thin(s)))
+
+    # 9. Knock object, yarn ball physics, & laser dot
+    add_knock_object(shapes, bx, bottom_y, w, s, pose)
+    add_yarn_ball(shapes, w, h, s, pose.get("play"))
+    add_laser_dot(shapes, w, h, s, pose["phase"], pose.get("play"))
+
+    # 10. Floating mood overlays
     _add_state_overlays(shapes, hx, hy, hr, s, pose, muted)
 
-    # 8. Optional transient hover name tag (top-left, fades after ~3s)
+    # 11. Optional transient hover name tag (top-left, fades after ~3s)
     if name_tag and name_tag_alpha > 0.02:
         add_name_tag(shapes, w, name_tag, s=s, alpha=name_tag_alpha)
 
-    return fenn.canvas(h, shapes, width=w, id=canvas_id, tooltip=tooltip)
+    return fenn.canvas(h, shapes, width=w, id=canvas_id, keys=keys, tooltip=tooltip)
