@@ -504,7 +504,7 @@ def add_face_cutouts(shapes, hx, hy, hr, s, pose):
     happy_b = pose.get("happy_blend", 0.0)
 
     # Eyes
-    elif st in ("love", "wake", "battery_full", "net_reconnect") or beh == "reunion_joy":
+    if st in ("love", "wake", "battery_full", "net_reconnect") or beh == "reunion_joy":
         for side in (-1, 1):
             ex = hx + side * sep + cur_x * 0.35
             shapes.append(fenn.arc(_r(ex), _r(eye_y + 0.6 * s), _r(1.65 * s), -65, 65, color=BLACK, width=_r(max(1.1, 1.35 * s))))
