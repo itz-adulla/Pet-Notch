@@ -270,14 +270,34 @@ def _draw_witch_hat(shapes, hx, hy, hr, s):
 
 
 def _draw_harvest_hat(shapes, hx, hy, hr, s):
-    """Thanksgiving: cozy acorn/harvest knit cap with top stem & ribbed brim."""
+    """Thanksgiving: classic flat-top Pilgrim harvest hat with wide brim & buckle."""
     thin = _thin(s)
-    brim_y = hy - hr * 0.78
-    dome_r = hr * 0.48
-    shapes.append(fenn.line([[_r(hx), _r(brim_y - dome_r - 0.3 * s)], [_r(hx), _r(brim_y - dome_r - 1.7 * s)]], color=BLACK, width=_r(max(1.2, 1.5 * s))))
-    shapes.append(fenn.circle(_r(hx), _r(brim_y - 0.4 * s), _r(dome_r), fill=WHITE, stroke=BLACK, width=thin))
-    bw = dome_r * 2.25
-    shapes.append(fenn.rect(_r(hx - bw * 0.5), _r(brim_y - 0.9 * s), _r(bw), _r(1.9 * s), radius=_r(0.9 * s), fill=WHITE, stroke=BLACK, width=thin))
+    brim_y = hy - hr * 0.76
+    cw_bot = hr * 0.38
+    cw_top = hr * 0.44
+    ch = 4.3 * s
+    crown_pts = [
+        [_r(hx - cw_bot), _r(brim_y)],
+        [_r(hx + cw_bot), _r(brim_y)],
+        [_r(hx + cw_top), _r(brim_y - ch)],
+        [_r(hx - cw_top), _r(brim_y - ch)],
+    ]
+    shapes.append(fenn.polygon(crown_pts, fill=WHITE))
+    shapes.append(fenn.line(crown_pts, color=BLACK, width=thin, closed=True))
+
+    # Black band + white buckle cleanly above the brim
+    shapes.append(fenn.rect(_r(hx - cw_bot * 0.94), _r(brim_y - 1.35 * s), _r(cw_bot * 1.88), _r(1.1 * s), fill=BLACK))
+    shapes.append(fenn.rect(_r(hx - 0.85 * s), _r(brim_y - 1.3 * s), _r(1.7 * s), _r(1.0 * s), fill=WHITE, stroke=BLACK, width=_r(max(0.5, 0.55 * s))))
+
+    # Wide curved harvest brim
+    bw = hr * 1.44
+    brim_pts = [
+        [_r(hx - bw * 0.5), _r(brim_y - 0.25 * s)],
+        [_r(hx), _r(brim_y + 0.3 * s)],
+        [_r(hx + bw * 0.5), _r(brim_y - 0.25 * s)],
+    ]
+    shapes.append(fenn.line(brim_pts, color=BLACK, width=_r(max(1.3, 1.8 * s))))
+    shapes.append(fenn.line(brim_pts, color=WHITE, width=_r(max(0.75, 1.0 * s))))
 
 
 _COSTUME_DRAWERS = {
