@@ -265,6 +265,33 @@ def add_focus_beanie(shapes, hx, hy, hr, s):
     ], color=WHITE, width=_r(max(1.0, 1.3 * s))))
 
 
+def add_yarn_ball(shapes, w, h, s, play):
+    """Tiny pure-white yarn ball with thin black rotating strand lines & squash bounce."""
+    if not play:
+        return
+    bx = play["bx"] * w
+    by = play["by"] * h
+    sq = play.get("squash", 0.0)
+    spin_deg = math.degrees(play.get("spin", 0.0)) % 360.0
+    r = 2.35 * s
+    thin = _r(max(0.55, 0.65 * s))
+
+    if sq > 0.04:
+        dx = r * sq * 0.55
+        r_sq = r * (1.0 - sq * 0.22)
+        shapes.append(fenn.circle(_r(bx - dx), _r(by), _r(r_sq), fill=WHITE, stroke=BLACK, width=thin))
+        shapes.append(fenn.circle(_r(bx + dx), _r(by), _r(r_sq), fill=WHITE, stroke=BLACK, width=thin))
+        shapes.append(fenn.circle(_r(bx), _r(by), _r(r_sq), fill=WHITE))
+    else:
+        shapes.append(fenn.circle(_r(bx), _r(by), _r(r), fill=WHITE, stroke=BLACK, width=thin))
+
+    # Thin curved yarn strand lines rotating with spin
+    a1 = -40 + spin_deg
+    a2 = 140 + spin_deg
+    shapes.append(fenn.arc(_r(bx - 0.35 * s), _r(by + 0.2 * s), _r(r * 0.64), a1, a1 + 150, color=BLACK, width=thin))
+    shapes.append(fenn.arc(_r(bx + 0.35 * s), _r(by - 0.2 * s), _r(r * 0.60), a2, a2 + 150, color=BLACK, width=thin))
+
+
 def add_face_cutouts(shapes, hx, hy, hr, s, pose):
     """Draws pure #000000 facial features: small oval eyes, triangle nose, w-mouth, whiskers."""
     cur_x = pose["cursor_x"] * 1.1 * s
@@ -312,7 +339,7 @@ def add_face_cutouts(shapes, hx, hy, hr, s, pose):
 
     # Small "w"-shaped mouth (or open mouth when panting/eating/yawning)
     mw = max(0.85, 1.0 * s)
-    if st == "hot" and pose["pant"] > 0.25:
+    if (st == "hot" or pose.get("play_tired")) and pose["pant"] > 0.25:
         shapes.append(fenn.circle(_r(nx), _r(ny + 1.7 * s), _r(1.15 * s * (0.65 + 0.35 * pose["pant"])), fill=BLACK))
     elif st == "eat":
         shapes.append(fenn.circle(_r(nx), _r(ny + 1.6 * s), _r(1.25 * s * (0.35 + 0.65 * pose["chomp"])), fill=BLACK))

@@ -17,6 +17,7 @@ from pet.shapes import (
     add_santa_cap,
     add_sweat_drop,
     add_vector_heart,
+    add_yarn_ball,
 )
 
 # Growth stage body proportions
@@ -187,7 +188,10 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     # 6. Single optional headpiece (white santa cap on sleep; beanie on focus)
     _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=equipped_hat)
 
-    # 7. Floating mood overlays
+    # 7. White yarn ball (interactive 2D physics)
+    add_yarn_ball(shapes, w, h, s, pose.get("play"))
+
+    # 8. Floating mood overlays
     _add_state_overlays(shapes, hx, hy, hr, s, pose, muted)
 
     # 8. Optional transient hover name tag (top-left, fades after ~3s)

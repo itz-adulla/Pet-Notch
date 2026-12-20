@@ -389,7 +389,7 @@ def build_page_view(pose):
     cat_can = render_pet_canvas(
         can_w, 108, stage, pose, compact=False,
         muted=pet_data["muted"], canvas_id="page_pet",
-        tooltip=f"Click to pet {name}, or drop any file here to feed a treat!",
+        tooltip=f"Click {name} to pet, click the yarn ball to flick it, or drop a file to feed!",
     )
 
     if runtime["focus_active"]:
@@ -398,6 +398,7 @@ def build_page_view(pose):
     else:
         focus_label = "Focus 25m"
 
+    yarn_moving = bool(pose.get("play", {}).get("actively_playing"))
     hero_card = fenn.card([
         fenn.row([
             fenn.text(name, size="title", color="white", bold=True),
@@ -410,6 +411,7 @@ def build_page_view(pose):
         cat_can,
         fenn.row([
             fenn.button("act_pet", label="Pet", icon="heart"),
+            fenn.button("act_yarn", label="Yarn", icon="basketball", primary=yarn_moving),
             fenn.button("act_focus", label=focus_label, icon="timer", primary=runtime["focus_active"]),
             fenn.button(
                 "act_mute",
@@ -612,6 +614,17 @@ def _pet_reaction():
     draw(force_page=app.page_open)
 
 
+def _flick_yarn(nx=None, ny=None):
+    if animator.play.flick(nx, ny):
+        pet_data["last_care_ts"] = time.time()
+        if animator.play.should_count_session():
+            pet_data["play_sessions"] = int(pet_data.get("play_sessions", 0)) + 1
+            pet_data["xp"] = int(pet_data.get("xp", 0)) + 2
+    _refresh_state()
+    save_pet_state(pet_data)
+    draw(force_page=app.page_open)
+
+
 def _open_stats_page():
     runtime["page_tab"] = 0
     runtime["reset_armed"] = False
@@ -626,21 +639,39 @@ def on_event(msg):
     val = msg.get("value")
 
     if eid == "tile_pet" and kind == "click":
-        # Clicking visible name tag opens the Stats view; clicking cat pets it
-        if _name_tag_alpha() > 0.05 and isinstance(val, dict):
-            can_w, can_h, compact = _tile_canvas_size()
-            s = min(can_w, can_h) / 34.0 if compact else min(can_w / 50.0, can_h / 42.0)
-            tx, ty, tw, th, _ = name_tag_bounds(can_w, pet_data.get("name") or "Mochi", s=s)
+        can_w, can_h, compact = _tile_canvas_size()
+        if isinstance(val, dict) and can_w > 0 and can_h > 0:
             cx = float(val.get("x", -1))
             cy = float(val.get("y", -1))
-            if tx <= cx <= tx + tw + 4 and ty <= cy <= ty + th + 4:
-                _open_stats_page()
+            if _name_tag_alpha() > 0.05:
+                s = min(can_w, can_h) / 34.0 if compact else min(can_w / 50.0, can_h / 42.0)
+                tx, ty, tw, th, _ = name_tag_bounds(can_w, pet_data.get("name") or "Mochi", s=s)
+                if tx <= cx <= tx + tw + 4 and ty <= cy <= ty + th + 4:
+                    _open_stats_page()
+                    return
+            nx, ny = cx / can_w, cy / can_h
+            if not compact and animator.play.hit_test(nx, ny):
+                _flick_yarn(nx, ny)
                 return
         _pet_reaction()
         return
 
-    if eid in ("page_pet", "act_pet") and kind == "click":
+    if eid == "page_pet" and kind == "click":
+        can_w = max(240, int(runtime["page_w"]) - 52)
+        if isinstance(val, dict) and can_w > 0:
+            nx = float(val.get("x", 0.0)) / can_w
+            ny = float(val.get("y", 0.0)) / 108.0
+            if animator.play.hit_test(nx, ny):
+                _flick_yarn(nx, ny)
+                return
         _pet_reaction()
+        return
+
+    if eid == "act_pet" and kind == "click":
+        _pet_reaction()
+        return
+    if eid == "act_yarn" and kind == "click":
+        _flick_yarn()
         return
     if eid == "open_stats" and kind == "click":
         _open_stats_page()

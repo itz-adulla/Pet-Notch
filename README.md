@@ -11,7 +11,8 @@ A smooth, Dynamic Island-style **pure white (`#FFFFFF`) vector cat** with `#0000
 - **Pure white vector cat (`#FFFFFF`)**: Smooth pear-shaped body, solid white belly, pointed triangular ears, small oval eyes, triangle nose, `"w"` mouth, whiskers, tucked front paws, back ovals, and a flowing curled tail.
 - **Parametric animation & adaptive CPU**: Continuous breathing, lagged tail wave, 120 ms blinks, 280 ms state blending (~30 fps only while animating, ~6–12 fps when calm/asleep).
 - **Name tag**: A small rounded white tag with thin black text and outline appears briefly for ~3 seconds when moving into the notch, then fades out. Clicking the name tag (or the chart icon) opens the **Stats** view.
-- **Monochrome Stats & Settings**: View `name`, `stage`, `age_days`, `total_focus_minutes` (hours), `current_streak`, `longest_streak`, `current_mood`, `total_pets`, `treats_fed`, and `play_sessions`, plus a two-step **Reset stats** confirmation.
+- **Play with Yarn**: A tiny white yarn ball with thin black rotating strand lines sits in the corner of the canvas. Click the yarn ball (or **Yarn** in the Hero Action Dock) to flick it with 2D gravity, friction, and squashy wall/floor bounces while the cat tracks, crouches, pounces/bats it back, and rests panting after ~60 seconds of continuous play.
+- **Monochrome Stats & Settings**: View `name`, `stage`, `age_days`, `total_focus_minutes` (hours), `current_streak`, `longest_streak`, `current_mood`, `total_pets`, `treats_fed`, and `play_sessions`, plus a **Daily 10m Streak Goal** bar and two-step **Reset stats** confirmation.
 
 ## Installation
 
@@ -48,7 +49,8 @@ Saved locally every 60 seconds and on shutdown in `%APPDATA%\Fenn\plugin-data\no
 
 - [ ] **Name tag (`~3s` fade)**: Move your mouse away from the top of the screen, then move it up into the notch. Verify the small rounded white name tag with thin black text appears and fades out after ~3 seconds.
 - [ ] **Open Stats view**: Click the visible name tag (or the chart icon on the tile, or press `Ctrl+Shift+B`) to open the **Stats** tab. Confirm it displays `name`, `stage`, `age` (`0 d`), `Focus Time`, `Streak`, `Best Streak`, `Today Active`, `Pets`, `Treats`, `Play`, and `Mood`.
-- [ ] **Care counters**: Click the cat (`Pets` increments), drop a file on the open page (`Treats` increments), and start **Focus 25m** (`Play` increments).
+- [ ] **Care counters**: Click the cat (`Pets` increments), drop a file on the open page (`Treats` increments), and click the yarn ball / **Yarn** button (or **Focus 25m**) (`Play` increments cleanly with cooldown).
+- [ ] **Play with Yarn**: Click near the white yarn ball on the tile or open page (or click **Yarn** in the dock) → verify 2D bounce + squash on wall/floor hits, cat watching/crouching/pouncing to bat it back, returning to low idle FPS once still, and panting briefly after ~60s continuous play.
 - [ ] **Two-step Reset stats**: Click **Reset stats** → verify it asks **Confirm Reset** / **Cancel** without resetting yet; click **Cancel** to verify stats stay intact, then click **Reset stats** → **Confirm Reset** to zero counters while keeping your pet's name and toggles.
 - [ ] **How to fake date/time passing to test age & streaks**:
   1. Close Fenn (or toggle the plugin off briefly so it doesn't overwrite on shutdown).

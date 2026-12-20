@@ -3,6 +3,8 @@
 import math
 import time
 
+from pet.play import YarnPlayController
+
 BLEND_DURATION = 0.28   # 280 ms smooth blend between states
 BLINK_DURATION = 0.12   # 120 ms smooth eyelid close/open
 
@@ -73,6 +75,7 @@ class PetAnimator:
         self.twitch_side = 1
 
         self.state_entered_at = now
+        self.play = YarnPlayController()
         self.pose = dict(_STATE_POSES["idle"])
 
     def set_state(self, state, cursor_side=0):
@@ -91,6 +94,8 @@ class PetAnimator:
         if self.blend_t < 1.0:
             return True
         if abs(self.cursor_smoothed - self.cursor_target) > 0.02:
+            return True
+        if self.play.is_moving():
             return True
         if self.blink_start > 0.0 and (now - self.blink_start) <= BLINK_DURATION:
             return True
@@ -125,12 +130,17 @@ class PetAnimator:
         for key in src:
             self.pose[key] = lerp(src[key], dst[key], k)
 
-        # Accumulate tail phase smoothly so speed changes never jump backwards
-        self.tail_phase += dt * self.pose["tail_speed"]
+        # Advance yarn ball physics & cat play tracking
+        play_snap = self.play.step(dt)
 
-        # Exponential ease-out for cursor head-following
+        # Accumulate tail phase smoothly so speed changes never jump backwards
+        tail_mult = 1.9 if play_snap["actively_playing"] else 1.0
+        self.tail_phase += dt * self.pose["tail_speed"] * tail_mult
+
+        # Exponential ease-out for cursor / yarn-ball head-following
+        cur_target = play_snap["target_cursor_x"] if play_snap["actively_playing"] else self.cursor_target
         cur_alpha = 1.0 - math.exp(-dt * 8.0)
-        self.cursor_smoothed += (self.cursor_target - self.cursor_smoothed) * cur_alpha
+        self.cursor_smoothed += (cur_target - self.cursor_smoothed) * cur_alpha
 
         # Smooth 120 ms blink envelope
         if self.to_state in ("idle", "focus", "hot", "tired", "night", "sad", "dance"):
@@ -174,8 +184,16 @@ class PetAnimator:
         dance_hop = abs(math.sin(self.phase * 6.2)) if st == "dance" else 0.0
         wake_hop = abs(math.sin(self.phase * 7.5)) if st == "wake" else 0.0
         chomp = (0.5 + 0.5 * math.sin(self.phase * 12.0)) if st == "eat" else 0.0
-        pant = (0.5 + 0.5 * math.sin(self.phase * 9.0)) if st == "hot" else 0.0
+        pant = (0.5 + 0.5 * math.sin(self.phase * 9.0)) if (st == "hot" or play_snap["tired"]) else 0.0
         yawn = (0.5 + 0.5 * math.sin(self.phase * 2.2)) if st == "night" else 0.0
+
+        play_bx = 0.0
+        play_by = 0.0
+        if play_snap["pouncing"]:
+            play_by = -2.1
+            play_bx = 1.4 if play_snap["target_cursor_x"] >= 0 else -1.4
+        elif play_snap["crouching"]:
+            play_by = 0.9 + math.sin(self.phase * 14.0) * 0.3
 
         return {
             "state": st,
@@ -186,10 +204,10 @@ class PetAnimator:
             "tail_phase": self.tail_phase,
             "tail_amp": self.pose["tail_amp"],
             "curl": self.pose["curl"],
-            "body_y": self.pose["body_y"] - dance_hop * 1.8 - wake_hop * 3.0,
-            "head_y": self.pose["head_y"] - dance_hop * 2.1 - wake_hop * 3.4,
-            "head_x": self.cursor_smoothed * 1.8 + dance_sway * 2.2,
-            "body_x": dance_sway * 0.9,
+            "body_y": self.pose["body_y"] - dance_hop * 1.8 - wake_hop * 3.0 + play_by,
+            "head_y": self.pose["head_y"] - dance_hop * 2.1 - wake_hop * 3.4 + play_by * 1.1,
+            "head_x": self.cursor_smoothed * 1.8 + dance_sway * 2.2 + play_bx * 1.1,
+            "body_x": dance_sway * 0.9 + play_bx,
             "breath": breath,
             "eye_open": self.pose["eye_open"] * blink_factor,
             "ear_droop": self.pose["ear_droop"],
@@ -200,4 +218,6 @@ class PetAnimator:
             "pant": pant,
             "yawn": yawn,
             "santa": self.pose.get("santa", 0.0),
+            "play": play_snap,
+            "play_tired": play_snap["tired"],
         }
