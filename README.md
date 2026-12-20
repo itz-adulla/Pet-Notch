@@ -1,58 +1,42 @@
 # Notch Pet for Fenn
 
-A smooth, Dynamic Island-style **pure white (`#FFFFFF`) vector cat** with `#000000` cut-out facial features that lives in your open Fenn notch (`wide` tile), reacts to what you are doing on Windows, and grows over time (`kitten` → `young` → `adult`).
+A smooth, Dynamic Island-style **pure white (`#FFFFFF`) vector cat** with `#000000` cut-out facial features that lives in your open Fenn notch (`wide` tile), reacts to what you are doing on Windows, has autonomous idle behaviors, lasting moods, and grows over time (`kitten` → `young` → `adult`).
 
-> **Note on Closed Pill & Hover:**
-> - Fenn Protocol v1 only supports `ring`, `glyph`, and `pulse` badges in the collapsed pill—custom `canvas` sprites are not supported there, so Notch Pet renders in the open notch's `wide` tile.
-> - Fenn does not send a `tile_hover` event to notch tiles (`app.preview()` is taskbar-only). Notch Pet displays a native `tooltip` on hover and detects when your cursor enters the top-center notch area to show the rounded name tag for ~3 seconds before fading out.
+> **Notes on Fenn Protocol v1 Limits:**
+> - **Closed pill:** Fenn Protocol v1 only supports `ring`, `glyph`, and `pulse` badges in the collapsed pill—custom `canvas` sprites are not supported there, so Notch Pet renders in the open notch's `wide` tile.
+> - **Hover detection:** Fenn does not emit a `tile_hover` event for notch tiles. Notch Pet uses native `tooltip` on hover plus a lightweight top-center `GetCursorPos` check to show and fade the 3-second name tag.
+> - **Held pet:** Fenn Protocol v1 emits discrete `click` events (no `pointerdown` / `pointerup` hold duration events). A **Purr** toggle button (`+1 mood/sec`) is included alongside click-to-pet (`+5 mood`).
 
 ## Features
 
 - **Pure white vector cat (`#FFFFFF`)**: Smooth pear-shaped body, solid white belly, pointed triangular ears, small oval eyes, triangle nose, `"w"` mouth, whiskers, tucked front paws, back ovals, and a flowing curled tail.
-- **Parametric animation & adaptive CPU**: Continuous breathing, lagged tail wave, 120 ms blinks, 280 ms state blending (~30 fps only while animating, ~6–12 fps when calm/asleep).
-- **Name tag**: A small rounded white tag with thin black text and outline appears briefly for ~3 seconds when moving into the notch, then fades out. Clicking the name tag (or the chart icon) opens the **Stats** view.
-- **Monochrome Stats & Settings**: View `name`, `stage`, `age_days`, `total_focus_minutes` (hours), `current_streak`, `longest_streak`, `current_mood`, `total_pets`, `treats_fed`, and `play_sessions`, plus a two-step **Reset stats** confirmation.
-
-## Installation
-
-1. Place this folder at `%APPDATA%\Fenn\plugins\notchpet\`.
-2. (Optional) Enable **Plugin dev mode** in **Fenn Settings** so Fenn reloads the folder on save.
-3. Fenn reads `requirements.txt` (`psutil>=5.9.0`, `winrt-Windows.Media.Control>=2.0.0`). Without those packages, CPU/battery fall back to Win32 `ctypes` and media detection stays off safely.
-4. Expand Fenn's notch or press `Ctrl+Shift+B` to open **Notch Pet**.
-
-## Reactions & States
-
-| State | Trigger & Visual |
-| --- | --- |
-| `idle` | Gentle breathing, 120 ms blinks, flowing curled tail, head eases toward cursor |
-| `sleep` | Idle 5+ min: curled sleeping cat wearing a white santa cap (with breathing sway) + floating `"z"`/`"Z"` |
-| `wake` | Return from sleep: happy hop + white `!` |
-| `dance` | Media playing: smooth swaying bounce + white music note |
-| `hot` | CPU ≥ 85% for 8+ sec: panting + smooth white teardrop sweat |
-| `focus` | 25m Focus timer (or IDE window): small white beanie between ears |
-| `love` | Click cat: `^ ^` eyes + smooth white vector hearts |
-| `tired` | Laptop battery < 20% unplugged: droopy eyes + minimal white battery icon |
-| `night` | 1:00 AM–5:00 AM: sleepy yawn |
-| `eat` | Drop a file on the open page (file untouched): chomping + white crumbs |
-| `sad` | Ignored 3+ days: droopy ears + `?` (never dies) |
-
-## Growth, Active Streaks & `state.json`
-
-Saved locally every 60 seconds and on shutdown in `%APPDATA%\Fenn\plugin-data\notchpet\state.json`:
-- `birth_date`, `age_days`
-- `total_focus_minutes` (counts active PC time only, `idle_seconds < 120`, never idle time or restart double-counting)
-- `current_streak`, `longest_streak` (a day qualifies once `today_active_minutes >= 10.0`)
-- `total_pets`, `treats_fed`, `play_sessions`, `current_mood`, `stage`, `xp`
+- **Idle Random Behaviors** (every 20–60s while `idle` and not `sulking`, never repeating twice in a row, instantly canceled on interaction/state change):
+  - `groom`: paw arcs up to wipe cheek & face
+  - `tail_chase`: circular spin chasing tail, then sits dizzy
+  - `stretch`: paws slide forward, back arches smoothly
+  - `knock`: tiny white ball/cup appears at tile edge, cat glances & swipes it off with a bounce
+- **Lasting Mood System (`0–100`)**:
+  - `sulking` (`0–20`): sits facing away with drooping ears & slow tail (no random behaviors)
+  - `bored` (`21–40`): slumped posture, slow blinks, slowly looks around
+  - `content` (`41–70`): normal cat look
+  - `happy` (`71–100`): purring chest bob, half-closed happy eyes, slight smile, slow tail sway
+  - Decays `-1` per 20 minutes of active PC time with no interaction; rises on click (`+5`), Purr (`+1/s`), play (`+8`), and feeding (`+10`); blends smoothly over ~500 ms.
+  - **12+ hour reunion**: On first launch after ≥ 12 hours away, shows a joyful reunion hop (if above `sulking`) or a forgiving head nudge (if `sulking`).
+- **Stats, Streaks & Name Tag**: 3-second fading hover name tag, `birth_date`, `age_days`, `total_focus_minutes`, 10-minute active-day `current_streak` / `longest_streak`, care counters, and 2-step **Reset stats**.
 
 ## Manual Test Checklist
 
-- [ ] **Name tag (`~3s` fade)**: Move your mouse away from the top of the screen, then move it up into the notch. Verify the small rounded white name tag with thin black text appears and fades out after ~3 seconds.
-- [ ] **Open Stats view**: Click the visible name tag (or the chart icon on the tile, or press `Ctrl+Shift+B`) to open the **Stats** tab. Confirm it displays `name`, `stage`, `age` (`0 d`), `Focus Time`, `Streak`, `Best Streak`, `Today Active`, `Pets`, `Treats`, `Play`, and `Mood`.
-- [ ] **Care counters**: Click the cat (`Pets` increments), drop a file on the open page (`Treats` increments), and start **Focus 25m** (`Play` increments).
-- [ ] **Two-step Reset stats**: Click **Reset stats** → verify it asks **Confirm Reset** / **Cancel** without resetting yet; click **Cancel** to verify stats stay intact, then click **Reset stats** → **Confirm Reset** to zero counters while keeping your pet's name and toggles.
-- [ ] **How to fake date/time passing to test age & streaks**:
-  1. Close Fenn (or toggle the plugin off briefly so it doesn't overwrite on shutdown).
-  2. Open `%APPDATA%\Fenn\plugin-data\notchpet\state.json`.
-  3. Set `"birth_date"` to 5 days ago (e.g. `"2026-12-12"`) to verify `Age` shows `5 d`.
-  4. To test qualifying a day and incrementing a streak: set `"today_date"` to today, `"last_qualified_date"` to yesterday's ISO date, `"current_streak": 2`, `"longest_streak": 2`, and `"today_active_minutes": 9.9`. Save the file and restart/enable the plugin. Stay active for ~10 seconds until `today_active_minutes` crosses `10.0`—verify `Streak` and `Best Streak` both become `3 d`.
-  5. To test a missed day resetting `current_streak`: set `"today_date"` to yesterday and `"last_qualified_date"` to 3 days ago with `"current_streak": 4, "longest_streak": 4`, then start the plugin—verify `Streak` resets to `0 d` while `Best Streak` remains `4 d`.
+### Behaviors & Moods (Quick Debug Buttons in Settings Tab)
+- [ ] **Idle Behaviors (`Groom`, `Chase`, `Stretch`, `Knock`)**: Open the **Settings** tab and click each button under **Test Behaviors & Moods**. Verify smooth 280 ms ease-in/out, and verify clicking the cat or dropping a file cancels any running behavior immediately.
+- [ ] **Lasting Moods (`Sulking`, `Bored`, `Content`, `Happy`)**: Click each mood button and verify the 500 ms gradual transition:
+  - `Sulking` (`10`): cat turns to face away (smooth white back of head, drooping ears, no face visible).
+  - `Bored` (`30`): slumped posture, slow blinks, glances around.
+  - `Content` (`55`): upright normal cat.
+  - `Happy` (`85`): gentle chest bob, half-closed curved eyes, slight smile, slow tail sway.
+- [ ] **Mood Hooks**: Click **Pet** (`+5`), toggle **Purr** (`+1/sec`), start **Focus 25m** (`+8`), drop a file on the open page (`+10`).
+- [ ] **12h+ Reunion**: Close Fenn, edit `%APPDATA%\Fenn\plugin-data\notchpet\state.json` to set `"last_active_ts"` to 13 hours ago (`current_epoch - 46800`), and set `"mood_score": 65` (for joyful hop) or `"mood_score": 10` (for forgiving nudge), then start Fenn.
+
+### Stats, Name Tag & Streaks
+- [ ] **Name tag**: Move cursor away from top, then into the notch; verify the rounded white tag fades out after ~3 seconds. Clicking it opens **Stats**.
+- [ ] **Reset stats**: Click **Reset stats** → **Cancel** (unchanged), then **Reset stats** → **Confirm Reset** (counters zeroed; name & toggles kept).
+- [ ] **Fake date/time for streaks**: In `state.json`, set `"last_qualified_date"` to yesterday, `"today_date"` to today, `"today_active_minutes": 9.9`, `"current_streak": 2`; after ~10s active PC time, `Streak` increments to `3`.

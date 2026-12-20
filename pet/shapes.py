@@ -115,19 +115,19 @@ def add_curled_tail(shapes, base_x, base_y, s, tail_phase, tail_amp, curl):
         shapes.append(fenn.circle(_r(px), _r(py), _r(rad), fill=WHITE))
 
 
-def add_pear_body(shapes, bx, by, s, stage_scale, breath, curl):
+def add_pear_body(shapes, bx, by, s, stage_scale, breath, curl, stretch_env=0.0):
     """Soft pear-shaped upright cat body: narrower shoulders, wider hips, solid white."""
     b_scale = stage_scale * (1.0 + 0.024 * breath)
-    top_r = 5.2 * s * b_scale * (1.0 + 0.12 * curl)
+    top_r = 5.2 * s * b_scale * (1.0 + 0.12 * curl - 0.06 * stretch_env)
     bot_r = 7.9 * s * b_scale * (1.0 + 0.08 * curl)
 
-    top_y = by - 3.6 * s * (1.0 - 0.55 * curl)
-    bot_y = by + 2.6 * s
+    # Stretch lowers shoulders & arches back cleanly
+    top_y = by - 3.6 * s * (1.0 - 0.55 * curl) + 2.2 * s * stretch_env
+    bot_y = by + 2.6 * s - 1.2 * s * stretch_env
 
     shapes.append(fenn.circle(_r(bx), _r(bot_y), _r(bot_r), fill=WHITE))
     shapes.append(fenn.circle(_r(bx), _r(top_y), _r(top_r), fill=WHITE))
 
-    # Convex hull bridging narrow shoulders to wider hips cleanly
     shapes.append(fenn.polygon([
         [_r(bx - top_r * 0.94), _r(top_y)],
         [_r(bx + top_r * 0.94), _r(top_y)],
@@ -136,9 +136,15 @@ def add_pear_body(shapes, bx, by, s, stage_scale, breath, curl):
     ], fill=WHITE))
 
 
-def add_paws(shapes, bx, bottom_y, s, curl):
-    """Tucked front paws + small rounded back paws at the bottom with thin separation."""
+def add_paws(shapes, bx, bottom_y, s, curl, pose=None, hx=0.0, hy=0.0):
+    """Tucked front paws + back ovals + smooth behavior arcs (groom, stretch, knock)."""
     thin = _thin(s)
+    pose = pose or {}
+    beh = pose.get("behavior")
+    env = pose.get("beh_env", 0.0)
+    prog = pose.get("beh_prog", 0.0)
+
+    stretch_env = env if beh == "stretch" else 0.0
 
     # Back paws: small rounded ovals at the bottom outer edges
     for side in (-1, 1):
@@ -150,25 +156,90 @@ def add_paws(shapes, bx, bottom_y, s, curl):
     if curl > 0.78:
         return
 
-    # Front paws: soft white paws tucked upright in front, delicate thin separation lines
+    # Front paws
     paw_scale = 1.0 - curl * 0.45
     pw = 1.65 * s * paw_scale
     top_y = bottom_y - 3.9 * s * paw_scale
     paw_y = bottom_y - 0.3 * s
     sep_w = _r(max(0.6, 0.68 * s))
+    custom_right = False
+
     for side in (-1, 1):
         fx = bx + side * 2.0 * s
-        shapes.append(fenn.circle(_r(fx), _r(paw_y), _r(pw), fill=WHITE))
-        # Thin outer-side vertical crease separating front paw from pear body
+        py = paw_y
+        if stretch_env > 0.02:
+            # Slide front paws forward/outward smoothly on stretch
+            fx = bx + side * (2.0 + 2.4 * stretch_env) * s
+        elif beh == "groom" and side == 1 and env > 0.02:
+            custom_right = True
+            lick = math.sin(pose["phase"] * 6.5) * 1.1 * s
+            gx = hx + 3.0 * s
+            gy = hy + 3.0 * s + lick
+            fx = fx + (gx - fx) * env
+            py = py + (gy - py) * env
+            # Smooth paw arc from shoulder up toward cheek
+            shapes.append(fenn.line([
+                [_r(bx + 2.6 * s), _r(top_y - 1.0 * s)],
+                [_r(fx), _r(py)],
+            ], color=WHITE, width=_r(pw * 1.35)))
+        elif beh == "knock" and side == 1 and 0.30 <= prog <= 0.68:
+            custom_right = True
+            swipe = math.sin(((prog - 0.30) / 0.38) * math.pi)
+            fx += swipe * 6.5 * s
+            py -= swipe * 1.4 * s
+            shapes.append(fenn.line([
+                [_r(bx + 2.2 * s), _r(paw_y - 1.2 * s)],
+                [_r(fx), _r(py)],
+            ], color=WHITE, width=_r(pw * 1.25)))
+
+        shapes.append(fenn.circle(_r(fx), _r(py), _r(pw), fill=WHITE))
+        if not custom_right or side == -1:
+            if stretch_env < 0.2:
+                shapes.append(fenn.line([
+                    [_r(fx + side * pw * 0.92), _r(top_y)],
+                    [_r(fx + side * pw * 0.92), _r(paw_y + pw * 0.3)],
+                ], color=BLACK, width=sep_w))
+
+    if not custom_right and stretch_env < 0.2:
         shapes.append(fenn.line([
-            [_r(fx + side * pw * 0.92), _r(top_y)],
-            [_r(fx + side * pw * 0.92), _r(paw_y + pw * 0.3)],
+            [_r(bx), _r(top_y + 0.4 * s)],
+            [_r(bx), _r(paw_y + pw * 0.85)],
         ], color=BLACK, width=sep_w))
-    # Tiny center vertical line separating the two tucked front paws
-    shapes.append(fenn.line([
-        [_r(bx), _r(top_y + 0.4 * s)],
-        [_r(bx), _r(paw_y + pw * 0.85)],
-    ], color=BLACK, width=sep_w))
+
+
+def add_knock_object(shapes, bx, bottom_y, max_w, s, pose):
+    """Tiny white ball/cup with thin black outline pushed off the tile edge on 'knock'."""
+    if pose.get("behavior") != "knock":
+        return
+    prog = pose.get("beh_prog", 0.0)
+    env = pose.get("beh_env", 0.0)
+    thin = _thin(s)
+
+    obj_r = 2.0 * s
+    start_x = min(max_w - 4.0 * s, bx + 11.8 * s)
+    ground_y = bottom_y - obj_r * 0.25
+
+    if prog < 0.48:
+        ox = start_x
+        oy = ground_y
+    else:
+        fall_t = min(1.0, (prog - 0.48) / 0.48)
+        ox = start_x + fall_t * 14.0 * s
+        # Small bounce then drop out of view
+        if fall_t < 0.45:
+            b = math.sin((fall_t / 0.45) * math.pi)
+            oy = ground_y - b * 2.5 * s
+        else:
+            drop_t = (fall_t - 0.45) / 0.55
+            oy = ground_y + (drop_t * drop_t) * 14.0 * s
+
+    if ox - obj_r > max_w or oy - obj_r > bottom_y + 12.0 * s:
+        return
+
+    # Fade cleanly in at start via scale
+    r_vis = obj_r * (min(1.0, prog / 0.15) if prog < 0.15 else 1.0)
+    if r_vis > 0.4:
+        shapes.append(fenn.circle(_r(ox), _r(oy), _r(r_vis), fill=WHITE, stroke=BLACK, width=thin))
 
 
 def add_head_and_ears(shapes, hx, hy, hr, s, ear_droop, ear_twitch, twitch_side):
@@ -266,19 +337,34 @@ def add_focus_beanie(shapes, hx, hy, hr, s):
 
 
 def add_face_cutouts(shapes, hx, hy, hr, s, pose):
-    """Draws pure #000000 facial features: small oval eyes, triangle nose, w-mouth, whiskers."""
+    """Draws pure #000000 facial features (hidden smoothly when sulking facing away)."""
+    if pose.get("facing_away", 0.0) >= 0.5:
+        return
+
     cur_x = pose["cursor_x"] * 1.1 * s
     eye_y = hy - hr * 0.02
     sep = hr * 0.44
     eye_open = pose["eye_open"]
     st = pose["state"]
-    thin = _thin(s)
+    beh = pose.get("behavior")
+    beh_prog = pose.get("beh_prog", 0.0)
+    happy_b = pose.get("happy_blend", 0.0)
 
-    # Small oval eyes (not huge)
-    if st in ("love", "wake"):
+    # Eyes
+    if st in ("love", "wake") or beh == "reunion_joy":
         for side in (-1, 1):
             ex = hx + side * sep + cur_x * 0.35
             shapes.append(fenn.arc(_r(ex), _r(eye_y + 0.6 * s), _r(1.65 * s), -65, 65, color=BLACK, width=_r(max(1.1, 1.35 * s))))
+    elif beh == "tail_chase" and beh_prog >= 0.72:
+        # Dizzy squint eyes after spinning
+        for side in (-1, 1):
+            ex = hx + side * sep
+            shapes.append(fenn.arc(_r(ex), _r(eye_y), _r(1.5 * s), 0, 270, color=BLACK, width=_r(max(1.0, 1.25 * s))))
+    elif (st == "idle" and happy_b > 0.55) or beh in ("groom", "reunion_nudge"):
+        # Happy / purring half-closed eyes
+        for side in (-1, 1):
+            ex = hx + side * sep + cur_x * 0.3
+            shapes.append(fenn.arc(_r(ex), _r(eye_y + 0.35 * s), _r(1.6 * s), -55, 55, color=BLACK, width=_r(max(1.0, 1.25 * s))))
     elif eye_open <= 0.26:
         for side in (-1, 1):
             ex = hx + side * sep + cur_x * 0.5

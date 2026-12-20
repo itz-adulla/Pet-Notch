@@ -1,6 +1,8 @@
-"""Notch Pet smooth vector shapes, state machine, and parametric animator."""
+"""Notch Pet smooth vector shapes, state machine, behaviors, and lasting mood."""
 
 from pet.animation import PetAnimator
+from pet.behaviors import IDLE_BEHAVIORS, BehaviorController
+from pet.mood import MoodBlender, add_mood, check_reunion_kind, decay_mood_active, mood_label_from_score
 from pet.render import render_pet_canvas
 from pet.states import (
     ALL_STATES,
@@ -12,6 +14,13 @@ from pet.states import (
 
 __all__ = [
     "PetAnimator",
+    "BehaviorController",
+    "MoodBlender",
+    "IDLE_BEHAVIORS",
+    "add_mood",
+    "check_reunion_kind",
+    "decay_mood_active",
+    "mood_label_from_score",
     "render_pet_canvas",
     "ALL_STATES",
     "DEFAULT_REACTION_TOGGLES",

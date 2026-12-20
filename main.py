@@ -18,7 +18,9 @@ for _stream in (sys.stdout, sys.stdin):
         pass
 
 import fenn
+import pet
 from pet.animation import PetAnimator
+from pet.mood import DEFAULT_MOOD_SCORE, check_reunion_kind, decay_mood_active, mood_label_from_score
 from pet.render import render_pet_canvas
 from pet.shapes import name_tag_bounds
 from pet.states import (
@@ -58,6 +60,7 @@ def _days_between(older_iso, newer_iso):
 
 def _fresh_stats(name="Mochi", muted=False, toggles=None):
     today = _today_iso()
+    now_ts = time.time()
     return {
         "name": name,
         "birth_date": today,
@@ -65,6 +68,11 @@ def _fresh_stats(name="Mochi", muted=False, toggles=None):
         "xp": 0,
         "stage": "kitten",
         "current_mood": "Chill",
+        "mood_score": DEFAULT_MOOD_SCORE,
+        "mood_label": mood_label_from_score(DEFAULT_MOOD_SCORE),
+        "mood_decay_bucket_sec": 0.0,
+        "last_active_ts": now_ts,
+        "last_interaction_ts": now_ts,
         "total_focus_minutes": 0.0,
         "today_date": today,
         "today_active_minutes": 0.0,
@@ -75,7 +83,7 @@ def _fresh_stats(name="Mochi", muted=False, toggles=None):
         "treats_fed": 0,
         "play_sessions": 0,
         "last_seen": today,
-        "last_care_ts": time.time(),
+        "last_care_ts": now_ts,
         "muted": muted,
         "toggles": dict(toggles or DEFAULT_REACTION_TOGGLES),
     }
@@ -90,6 +98,8 @@ def load_pet_state():
         if isinstance(raw, dict):
             for key in (
                 "name", "birth_date", "xp", "total_focus_minutes",
+                "mood_score", "mood_label", "mood_decay_bucket_sec",
+                "last_active_ts", "last_interaction_ts",
                 "today_date", "today_active_minutes", "last_qualified_date",
                 "current_streak", "longest_streak", "total_pets",
                 "treats_fed", "play_sessions", "last_seen", "last_care_ts", "muted",
@@ -111,12 +121,13 @@ def load_pet_state():
 
 
 def sync_derived_fields(data, state="idle"):
-    """Keeps age_days, stage, and current_mood consistent inside state.json."""
+    """Keeps age_days, stage, mood_label, and current_mood consistent inside state.json."""
     today = _today_iso()
     if not data.get("birth_date"):
         data["birth_date"] = today
     data["age_days"] = max(0, _days_between(data["birth_date"], today))
     data["stage"] = compute_stage(int(data.get("xp", 0)))
+    data["mood_label"] = mood_label_from_score(data.get("mood_score", DEFAULT_MOOD_SCORE))
     data["current_mood"] = mood_label(state)
 
 
@@ -168,12 +179,16 @@ def roll_day_and_streaks(data):
 
 
 pet_data = load_pet_state()
+_reunion_kind = check_reunion_kind(pet_data)
+pet_data["last_active_ts"] = time.time()
 if roll_day_and_streaks(pet_data):
     sync_derived_fields(pet_data)
-    save_pet_state(pet_data)
+save_pet_state(pet_data)
 
 fsm = PetStateMachine()
-animator = PetAnimator()
+animator = PetAnimator(initial_mood=pet_data.get("mood_label", "content"))
+if _reunion_kind:
+    animator.behaviors.trigger(_reunion_kind)
 
 runtime = {
     "tile_size": "wide",
@@ -186,6 +201,8 @@ runtime = {
     "prev_state": "idle",
     "focus_active": False,
     "focus_ends_at": 0.0,
+    "purr_active": False,
+    "purr_bucket": 0.0,
     "active_xp_bucket": 0.0,
     "last_habit_ts": time.monotonic(),
     "last_save_ts": time.monotonic(),
@@ -229,6 +246,7 @@ def _record_play_session():
     now = time.monotonic()
     if now - runtime["last_play_ts"] >= 120.0:
         pet_data["play_sessions"] = int(pet_data.get("play_sessions", 0)) + 1
+        pet.add_mood(pet_data, 8)
         runtime["last_play_ts"] = now
 
 
@@ -245,7 +263,11 @@ def _refresh_state():
         runtime["prev_state"] = runtime["state"]
     runtime["state"] = new_state
     sync_derived_fields(pet_data, state=new_state)
-    animator.set_state(new_state, cursor_side=runtime["sensors"].get("cursor_side", 0))
+    animator.set_state(
+        new_state,
+        cursor_side=runtime["sensors"].get("cursor_side", 0),
+        mood_label=pet_data.get("mood_label", "content"),
+    )
 
 
 def _update_growth(dt_sec):
@@ -257,11 +279,23 @@ def _update_growth(dt_sec):
         pet_data["xp"] = int(pet_data.get("xp", 0)) + 25
         fsm.trigger("wake", duration=4.0)
 
+    # Purr hold fallback (+1 mood per second while active)
+    if runtime["purr_active"] and dt_capped > 0.0:
+        runtime["purr_bucket"] += dt_capped
+        if runtime["purr_bucket"] >= 1.0:
+            pts = int(runtime["purr_bucket"])
+            runtime["purr_bucket"] -= pts
+            pet.add_mood(pet_data, pts)
+
     idle_sec = float(runtime["sensors"].get("idle_seconds", 0.0))
     if idle_sec < 120.0 and dt_capped > 0.0:
+        pet_data["last_active_ts"] = time.time()
         mins = dt_capped / 60.0
         pet_data["total_focus_minutes"] = float(pet_data.get("total_focus_minutes", 0.0)) + mins
         pet_data["today_active_minutes"] = float(pet_data.get("today_active_minutes", 0.0)) + mins
+
+        # Decay 1 mood point per 20 minutes of active PC time with no interaction
+        decay_mood_active(pet_data, dt_capped)
 
         rate = 2.0 if runtime["focus_active"] else 0.5
         runtime["active_xp_bucket"] += mins * rate
@@ -361,6 +395,7 @@ def build_page_view(pose):
 
     controls = fenn.row([
         fenn.button("act_pet", label="Pet", icon="heart"),
+        fenn.button("act_purr", label="Purring" if runtime["purr_active"] else "Purr", icon="hand-heart", primary=runtime["purr_active"]),
         fenn.button("act_focus", label=focus_label, icon="timer"),
         fenn.button(
             "act_mute",
@@ -374,12 +409,13 @@ def build_page_view(pose):
     body = [cat_can, controls]
 
     if runtime["page_tab"] == 0:
+        lasting_mood = f"{pet_data.get('mood_label', 'content').title()} ({int(round(pet_data.get('mood_score', DEFAULT_MOOD_SCORE)))})"
         stats_card = fenn.card([
             fenn.row([
                 fenn.text(name, size="title", color="white", bold=True),
                 fenn.text(f"· {stage.title()}", size="body", color="dim"),
                 fenn.spacer(),
-                fenn.text(f"Mood: {mood}", size="small", color="white"),
+                fenn.text(f"Mood: {lasting_mood}", size="small", color="white"),
             ], gap=4, align="center"),
             fenn.progress(xp_frac, color="white"),
             fenn.grid(3, [
@@ -458,7 +494,23 @@ def build_page_view(pose):
                 for k, lbl in toggle_items
             ], gap=6),
         ], padding=10, gap=8)
-        body.append(settings_card)
+        debug_card = fenn.card([
+            fenn.text("Test Behaviors & Moods", size="small", color="dim", bold=True),
+            fenn.row([
+                fenn.button("dbg_beh:groom", label="Groom"),
+                fenn.button("dbg_beh:tail_chase", label="Chase"),
+                fenn.button("dbg_beh:stretch", label="Stretch"),
+                fenn.button("dbg_beh:knock", label="Knock"),
+                fenn.button("dbg_beh:reunion_joy", label="Reunion"),
+            ], gap=4),
+            fenn.row([
+                fenn.button("dbg_mood:10", label="Sulking"),
+                fenn.button("dbg_mood:30", label="Bored"),
+                fenn.button("dbg_mood:55", label="Content"),
+                fenn.button("dbg_mood:85", label="Happy"),
+            ], gap=4),
+        ], padding=8, gap=6)
+        body.extend([settings_card, debug_card])
 
     actions = [
         {"id": "tab_stats", "icon": "chart-bar", "tooltip": "Stats"},
@@ -544,6 +596,8 @@ def on_sensors(msg):
 def _pet_reaction():
     pet_data["last_care_ts"] = time.time()
     pet_data["total_pets"] = int(pet_data.get("total_pets", 0)) + 1
+    animator.behaviors.note_interaction()
+    pet.add_mood(pet_data, 5)
     fsm.trigger("love", duration=3.0)
     _refresh_state()
     save_pet_state(pet_data)
@@ -592,11 +646,31 @@ def on_event(msg):
     elif eid == "page_tab" and kind == "change":
         runtime["page_tab"] = int(val.get("index", 0) if isinstance(val, dict) else 0)
         runtime["reset_armed"] = False
+    elif eid == "act_purr" and kind == "click":
+        runtime["purr_active"] = not runtime["purr_active"]
+        animator.behaviors.note_interaction()
+        if runtime["purr_active"]:
+            pet.add_mood(pet_data, 1)
+        _refresh_state()
+        save_pet_state(pet_data)
     elif eid == "act_focus" and kind == "click":
         runtime["focus_active"] = not runtime["focus_active"]
+        animator.behaviors.note_interaction()
         if runtime["focus_active"]:
             runtime["focus_ends_at"] = time.time() + FOCUS_SECONDS
             _record_play_session()
+        _refresh_state()
+        save_pet_state(pet_data)
+    elif eid.startswith("dbg_beh:") and kind == "click":
+        bname = eid.split(":", 1)[1]
+        if bname in ("groom", "tail_chase", "stretch", "knock"):
+            fsm.trigger("idle", duration=4.5)
+        animator.behaviors.trigger(bname)
+        _refresh_state()
+    elif eid.startswith("dbg_mood:") and kind == "click":
+        val_m = float(eid.split(":", 1)[1])
+        pet_data["mood_score"] = val_m
+        pet_data["mood_label"] = mood_label_from_score(val_m)
         _refresh_state()
         save_pet_state(pet_data)
     elif eid == "act_mute" and kind == "click":
@@ -646,6 +720,8 @@ def on_files(msg):
     if msg.get("paths") and pet_data["toggles"].get("eat", True):
         pet_data["last_care_ts"] = time.time()
         pet_data["treats_fed"] = int(pet_data.get("treats_fed", 0)) + 1
+        animator.behaviors.note_interaction()
+        pet.add_mood(pet_data, 10)
         fsm.trigger("eat", duration=3.5)
         _refresh_state()
         save_pet_state(pet_data)
@@ -688,6 +764,7 @@ def on_page_open(_):
 @app.on_message("shutdown")
 def on_shutdown(_):
     shared["stop"] = True
+    pet_data["last_active_ts"] = time.time()
     sync_derived_fields(pet_data, state=runtime["state"])
     save_pet_state(pet_data)
 

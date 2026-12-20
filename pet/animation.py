@@ -1,7 +1,10 @@
-"""Parametric animation, easing, blink envelopes, and state blending."""
+"""Parametric animation, easing, blink envelopes, mood blending, and behaviors."""
 
 import math
 import time
+
+from pet.behaviors import BehaviorController
+from pet.mood import MoodBlender
 
 BLEND_DURATION = 0.28   # 280 ms smooth blend between states
 BLINK_DURATION = 0.12   # 120 ms smooth eyelid close/open
@@ -20,20 +23,6 @@ def ease_in_out(t):
     return t * t * (3.0 - 2.0 * t)
 
 
-def ease_out(t):
-    t = clamp(t, 0.0, 1.0)
-    inv = 1.0 - t
-    return 1.0 - inv * inv
-
-
-# Target pose parameters per state:
-# curl: 0 (sitting) -> 1 (curled sleeping ball)
-# body_y: vertical offset in normalized units
-# head_y: vertical offset of head
-# ear_droop: 0 (perky) -> 1 (droopy)
-# eye_open: 0 (closed) -> 1 (open)
-# mouth_mode: 0 (smile), 1 (open/pant/yawn), 2 (sad)
-# tail_amp, tail_speed: tail sine amplitude and angular frequency
 _STATE_POSES = {
     "idle": {"curl": 0.0, "body_y": 0.0, "head_y": 0.0, "ear_droop": 0.0, "eye_open": 1.0, "tail_amp": 0.75, "tail_speed": 2.1, "santa": 0.0},
     "sleep": {"curl": 0.65, "body_y": 1.2, "head_y": 2.4, "ear_droop": 0.25, "eye_open": 0.0, "tail_amp": 0.16, "tail_speed": 1.0, "santa": 1.0},
@@ -50,9 +39,9 @@ _STATE_POSES = {
 
 
 class PetAnimator:
-    """Continuous time-based parametric animator with smooth state blending."""
+    """Continuous parametric animator combining state, mood (500ms blend), & behaviors."""
 
-    def __init__(self):
+    def __init__(self, initial_mood="content"):
         now = time.monotonic()
         self.last_time = now
         self.phase = 0.0
@@ -62,6 +51,10 @@ class PetAnimator:
         self.to_state = "idle"
         self.blend_start = now
         self.blend_t = 1.0
+
+        self.mood_label = initial_mood
+        self.mood_blender = MoodBlender(initial_mood)
+        self.behaviors = BehaviorController()
 
         self.cursor_smoothed = 0.0
         self.cursor_target = 0.0
@@ -75,20 +68,26 @@ class PetAnimator:
         self.state_entered_at = now
         self.pose = dict(_STATE_POSES["idle"])
 
-    def set_state(self, state, cursor_side=0):
+    def set_state(self, state, cursor_side=0, mood_label="content"):
         now = time.monotonic()
         self.cursor_target = float(clamp(cursor_side, -1.0, 1.0))
+        self.mood_label = mood_label
+        self.mood_blender.set_mood(mood_label)
         if state != self.to_state:
             self.from_state = self.to_state
             self.to_state = state
             self.blend_start = now
             self.blend_t = 0.0
             self.state_entered_at = now
+            if state != "idle":
+                self.behaviors.cancel()
 
     def is_high_motion(self):
-        """True while ~30 fps is worthwhile (transitions, blinks, active states)."""
+        """True while ~30 fps is needed (blends, behaviors, blinks, active states)."""
         now = time.monotonic()
-        if self.blend_t < 1.0:
+        if self.blend_t < 1.0 or self.mood_blender.is_blending():
+            return True
+        if self.behaviors.active is not None:
             return True
         if abs(self.cursor_smoothed - self.cursor_target) > 0.02:
             return True
@@ -99,12 +98,12 @@ class PetAnimator:
         return self.to_state in ("dance", "love", "wake", "eat", "hot", "focus")
 
     def recommended_interval(self):
-        """Adaptive tick interval: ~30 fps when moving, ~6-10 fps when calm/sleeping."""
+        """Adaptive tick interval: ~30 fps when moving, ~5 fps when still/asleep."""
         if self.is_high_motion():
             return 0.033
-        if self.to_state in ("sleep", "tired", "night", "sad"):
-            return 0.16
-        return 0.085  # ~12 fps for gentle breathing & tail flow in idle
+        if self.to_state in ("sleep", "tired", "night", "sad") or self.mood_label == "sulking":
+            return 0.20  # ~5 fps when still/sleeping
+        return 0.10      # ~10 fps for gentle breathing in calm idle
 
     def step(self):
         """Advances parametric pose using real elapsed dt. Returns pose dict."""
@@ -113,26 +112,36 @@ class PetAnimator:
         self.last_time = now
         self.phase += dt
 
-        # Smooth state blend over 280 ms
+        # 1. State blend (280 ms)
         if self.blend_t < 1.0:
-            raw_t = (now - self.blend_start) / BLEND_DURATION
-            self.blend_t = clamp(raw_t, 0.0, 1.0)
+            self.blend_t = clamp((now - self.blend_start) / BLEND_DURATION, 0.0, 1.0)
         k = ease_in_out(self.blend_t)
-
         src = _STATE_POSES.get(self.from_state, _STATE_POSES["idle"])
         dst = _STATE_POSES.get(self.to_state, _STATE_POSES["idle"])
-
         for key in src:
             self.pose[key] = lerp(src[key], dst[key], k)
 
-        # Accumulate tail phase smoothly so speed changes never jump backwards
-        self.tail_phase += dt * self.pose["tail_speed"]
+        # 2. Mood blend (500 ms)
+        m = self.mood_blender.step()
 
-        # Exponential ease-out for cursor head-following
+        # 3. Idle random behavior / startup reunion
+        beh_name, beh_prog, beh_env = self.behaviors.update(self.to_state, self.mood_label)
+
+        # Tail phase accumulation
+        tail_mult = m["tail_speed_mult"]
+        if beh_name == "tail_chase" and beh_prog < 0.72:
+            tail_mult *= 2.8
+        self.tail_phase += dt * self.pose["tail_speed"] * tail_mult
+
+        # Cursor ease-out + bored slow looking around
+        cur_target = self.cursor_target
+        if m["look_around"] > 0.2 and self.to_state == "idle" and beh_name is None:
+            cur_target = lerp(cur_target, math.sin(self.phase * 0.9) * 0.75, m["look_around"])
         cur_alpha = 1.0 - math.exp(-dt * 8.0)
-        self.cursor_smoothed += (self.cursor_target - self.cursor_smoothed) * cur_alpha
+        self.cursor_smoothed += (cur_target - self.cursor_smoothed) * cur_alpha
 
-        # Smooth 120 ms blink envelope
+        # Smooth 120 ms blink envelope (slower when bored)
+        blink_period = (3.6 + (self.phase % 1.8)) * m["blink_mult"]
         if self.to_state in ("idle", "focus", "hot", "tired", "night", "sad", "dance"):
             if self.blink_start == 0.0 and now >= self.next_blink_at:
                 self.blink_start = now
@@ -140,7 +149,7 @@ class PetAnimator:
                 b_elapsed = now - self.blink_start
                 if b_elapsed >= BLINK_DURATION:
                     self.blink_start = 0.0
-                    self.next_blink_at = now + 3.6 + (self.phase % 1.8)
+                    self.next_blink_at = now + blink_period
                     blink_factor = 1.0
                 else:
                     half = BLINK_DURATION * 0.5
@@ -154,7 +163,7 @@ class PetAnimator:
             self.blink_start = 0.0
             blink_factor = 1.0
 
-        # Occasional eased ear twitch (240 ms)
+        # Eased ear twitch
         if self.twitch_start == 0.0 and now >= self.next_twitch_at:
             self.twitch_start = now
             self.twitch_side = -self.twitch_side
@@ -167,15 +176,55 @@ class PetAnimator:
             else:
                 ear_twitch = math.sin(math.pi * (tw_elapsed / 0.24))
 
-        # Continuous state motions
+        # Continuous state + behavior offsets
         st = self.to_state
-        breath = math.sin(self.phase * (1.8 if st == "sleep" else 2.6))
+        breath_freq = 1.8 if st == "sleep" else (2.0 if m["happy_blend"] > 0.5 else 2.6)
+        breath = math.sin(self.phase * breath_freq) * (1.25 if m["happy_blend"] > 0.5 else 1.0)
         dance_sway = math.sin(self.phase * 6.2) if st == "dance" else 0.0
         dance_hop = abs(math.sin(self.phase * 6.2)) if st == "dance" else 0.0
         wake_hop = abs(math.sin(self.phase * 7.5)) if st == "wake" else 0.0
         chomp = (0.5 + 0.5 * math.sin(self.phase * 12.0)) if st == "eat" else 0.0
         pant = (0.5 + 0.5 * math.sin(self.phase * 9.0)) if st == "hot" else 0.0
         yawn = (0.5 + 0.5 * math.sin(self.phase * 2.2)) if st == "night" else 0.0
+
+        beh_body_x = 0.0
+        beh_body_y = 0.0
+        beh_head_x = 0.0
+        beh_head_y = 0.0
+        beh_cur_x = self.cursor_smoothed
+
+        if beh_name == "groom":
+            beh_head_x = -0.8 * beh_env
+            beh_head_y = 0.6 * beh_env + math.sin(self.phase * 6.5) * 0.35 * beh_env
+        elif beh_name == "tail_chase":
+            if beh_prog < 0.72:
+                ang = (beh_prog / 0.72) * math.pi * 4.0
+                beh_body_x = math.sin(ang) * 3.6 * beh_env
+                beh_body_y = -abs(math.cos(ang)) * 1.1 * beh_env
+                beh_head_x = math.sin(ang + 0.5) * 4.0 * beh_env
+            else:
+                # Sit dizzy for ~1s
+                wob = math.sin(self.phase * 14.0) * 0.85 * beh_env
+                beh_head_x = wob
+        elif beh_name == "stretch":
+            beh_body_y = 1.4 * beh_env
+            beh_head_y = 1.9 * beh_env
+            beh_head_x = -1.2 * beh_env
+        elif beh_name == "knock":
+            if beh_prog < 0.35:
+                beh_cur_x = lerp(self.cursor_smoothed, 1.0, beh_env)
+            elif beh_prog < 0.55:
+                beh_cur_x = 0.0
+                beh_head_x = 0.6 * beh_env
+        elif beh_name == "reunion_joy":
+            hop = abs(math.sin(self.phase * 8.0)) * 2.8 * beh_env
+            beh_body_y = -hop
+            beh_head_y = -hop * 1.1
+        elif beh_name == "reunion_nudge":
+            beh_head_x = math.sin(beh_prog * math.pi) * 1.4 * beh_env
+            beh_head_y = 0.8 * beh_env
+
+        slump_y = m["slump"] * 1.1
 
         return {
             "state": st,
@@ -186,18 +235,25 @@ class PetAnimator:
             "tail_phase": self.tail_phase,
             "tail_amp": self.pose["tail_amp"],
             "curl": self.pose["curl"],
-            "body_y": self.pose["body_y"] - dance_hop * 1.8 - wake_hop * 3.0,
-            "head_y": self.pose["head_y"] - dance_hop * 2.1 - wake_hop * 3.4,
-            "head_x": self.cursor_smoothed * 1.8 + dance_sway * 2.2,
-            "body_x": dance_sway * 0.9,
+            "body_y": self.pose["body_y"] + slump_y - dance_hop * 1.8 - wake_hop * 3.0 + beh_body_y,
+            "head_y": self.pose["head_y"] + slump_y * 1.35 - dance_hop * 2.1 - wake_hop * 3.4 + beh_head_y,
+            "head_x": beh_cur_x * 1.8 + dance_sway * 2.2 + beh_head_x,
+            "body_x": dance_sway * 0.9 + beh_body_x,
             "breath": breath,
             "eye_open": self.pose["eye_open"] * blink_factor,
-            "ear_droop": self.pose["ear_droop"],
+            "ear_droop": clamp(self.pose["ear_droop"] + m["ear_droop_add"], -0.2, 1.2),
             "ear_twitch": ear_twitch,
             "ear_twitch_side": self.twitch_side,
-            "cursor_x": self.cursor_smoothed,
+            "cursor_x": beh_cur_x,
             "chomp": chomp,
             "pant": pant,
             "yawn": yawn,
             "santa": self.pose.get("santa", 0.0),
+            # Mood & behavior fields
+            "mood_label": self.mood_label,
+            "facing_away": m["facing_away"],
+            "happy_blend": m["happy_blend"],
+            "behavior": beh_name,
+            "beh_prog": beh_prog,
+            "beh_env": beh_env,
         }

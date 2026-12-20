@@ -10,6 +10,7 @@ from pet.shapes import (
     add_face_cutouts,
     add_focus_beanie,
     add_head_and_ears,
+    add_knock_object,
     add_music_note,
     add_name_tag,
     add_paws,
@@ -103,6 +104,9 @@ def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted):
     elif st == "sad":
         shapes.append(fenn.label(_r(hx + hr + 4.5 * s), _r(hy - 4.0 * s), "?", size=max(9, int(round(10 * s))), color=WHITE, anchor="center", bold=True))
 
+    if pose.get("behavior") == "reunion_joy":
+        add_vector_heart(shapes, hx + hr + 4.5 * s, hy - hr * 0.5, 3.8 * s)
+
 
 def render_compact_cat(w, h, pose, muted=False, equipped_hat=None,
                        name_tag=None, name_tag_alpha=0.0, canvas_id="tile_pet", tooltip=None):
@@ -160,6 +164,7 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     bottom_y = by + 9.2 * s * body_mult
 
     shapes = []
+    stretch_env = pose["beh_env"] if pose.get("behavior") == "stretch" else 0.0
 
     # 1. Long curved tail rising from the back and curling at the tip
     add_curled_tail(
@@ -168,26 +173,29 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
         by + 4.4 * s,
         s,
         pose["tail_phase"],
-        pose["tail_amp"],
+        pose["tail_amp"] * (1.25 if stretch_env > 0.2 else 1.0),
         curl,
     )
 
     # 2. Solid white pear-shaped body (no belly cut-outs)
-    add_pear_body(shapes, bx, by, s, body_mult, pose["breath"], curl)
+    add_pear_body(shapes, bx, by, s, body_mult, pose["breath"], curl, stretch_env=stretch_env)
 
-    # 3. Back paws (bottom ovals) & tucked front paws
-    add_paws(shapes, bx, bottom_y, s, curl)
+    # 3. Back paws & tucked front paws (with groom/stretch/knock arcs)
+    add_paws(shapes, bx, bottom_y, s, curl, pose=pose, hx=hx, hy=hy)
 
     # 4. Wide round head + clean pointed triangular ears
     add_head_and_ears(shapes, hx, hy, hr, s, pose["ear_droop"], pose["ear_twitch"], pose["ear_twitch_side"])
 
-    # 5. Cut-out black facial features (small oval eyes, triangle nose, w-mouth, whiskers)
+    # 5. Cut-out black facial features (#000000) — hidden when sulking facing away
     add_face_cutouts(shapes, hx, hy, hr, s, pose)
 
     # 6. Single optional headpiece (white santa cap on sleep; beanie on focus)
     _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=equipped_hat)
 
-    # 7. Floating mood overlays
+    # 7. Knock object (only during 'knock' idle behavior)
+    add_knock_object(shapes, bx, bottom_y, w, s, pose)
+
+    # 8. Floating mood overlays
     _add_state_overlays(shapes, hx, hy, hr, s, pose, muted)
 
     # 8. Optional transient hover name tag (top-left, fades after ~3s)
