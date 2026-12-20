@@ -154,6 +154,7 @@ class YarnPlayController:
         actively_playing = self.is_moving()
         pouncing = self.pounce_rem > 0.0
         crouching = actively_playing and not pouncing and abs(self.bx - 0.44) < 0.25
+        tired = self.tired_rem > 0.0
 
         return {
             "bx": self.bx,
