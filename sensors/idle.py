@@ -46,7 +46,7 @@ def is_cursor_in_notch():
     try:
         user32 = ctypes.windll.user32
         pt = wintypes.POINT()
-        if not user32.GetCursorPos(byref(pt)):
+        if not user32.GetCursorPos(ctypes.byref(pt)):
             return False
         width = max(1, user32.GetSystemMetrics(0))
         return (0 <= pt.y <= 220) and (width * 0.25 <= pt.x <= width * 0.75)
@@ -59,7 +59,7 @@ def read_cursor_norm():
     try:
         user32 = ctypes.windll.user32
         pt = wintypes.POINT()
-        if not user32.GetCursorPos(byref(pt)):
+        if not user32.GetCursorPos(ctypes.byref(pt)):
             return 0.5, 0.5
         w = max(1, user32.GetSystemMetrics(0))
         h = max(1, user32.GetSystemMetrics(1))

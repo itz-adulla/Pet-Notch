@@ -218,6 +218,8 @@ runtime = {
     "last_play_ts": 0.0,
     "in_notch": False,
     "name_tag_until": 0.0,
+    "last_hover_poll": 0.0,
+    "name_draft": None,
     "debug_ctx": None,
     "debug_ctx_until": 0.0,
     "debug_gaming_stress": 0,
@@ -451,7 +453,7 @@ def build_page_view(pose):
                 fenn.text(name, size="title", color="white", bold=True),
                 fenn.text(f"· {stage.title()}", size="body", color="dim"),
                 fenn.spacer(),
-                fenn.text(f"Mood: {lasting_mood}", size="small", color="white"),
+                fenn.text(f"{mood} · {lasting_mood}", size="small", color="white"),
             ], gap=4, align="center"),
             fenn.progress(xp_frac, color="white"),
             fenn.grid(3, [
@@ -520,10 +522,11 @@ def build_page_view(pose):
             ("eat", "Eat (dropped file)"),
             ("downloads", "Downloads reaction"),
         ]
+        input_name = name if runtime["name_draft"] is None else runtime["name_draft"]
         settings_card = fenn.card([
             fenn.row([
                 fenn.text("Name", color="white", bold=True),
-                fenn.text_input("pet_name", value=name, hint="Pet name...", width=180),
+                fenn.text_input("pet_name", value=input_name, hint="Pet name...", width=180, live=True),
                 fenn.spacer(),
                 fenn.text("Drop a file on page to feed", size="small", color="faint"),
             ], gap=8, align="center"),
@@ -772,12 +775,18 @@ def on_event(msg):
     if eid == "tab_stats" and kind == "click":
         runtime["page_tab"] = 0
         runtime["reset_armed"] = False
+        if runtime["name_draft"] is not None:
+            runtime["name_draft"] = None
+            save_pet_state(pet_data)
     elif eid == "tab_settings" and kind == "click":
         runtime["page_tab"] = 1
         runtime["reset_armed"] = False
     elif eid == "page_tab" and kind == "change":
         runtime["page_tab"] = int(val.get("index", 0) if isinstance(val, dict) else 0)
         runtime["reset_armed"] = False
+        if runtime["page_tab"] == 0 and runtime["name_draft"] is not None:
+            runtime["name_draft"] = None
+            save_pet_state(pet_data)
     elif eid == "act_purr" and kind == "click":
         animator.behaviors.note_interaction()
         if animator.hold.toggle_click_hold():
@@ -857,14 +866,20 @@ def on_event(msg):
         runtime["focus_active"] = False
         runtime["reset_armed"] = False
         runtime["active_xp_bucket"] = 0.0
+        runtime["last_habit_ts"] = time.monotonic()
         _refresh_state()
         save_pet_state(pet_data)
     elif eid == "pet_name" and kind in ("submit", "change"):
-        cleaned = (val or "").strip()[:18]
+        raw_val = "" if val is None else str(val)
+        runtime["name_draft"] = raw_val[:18]
+        cleaned = raw_val.strip()[:18]
         if cleaned:
             pet_data["name"] = cleaned
             if kind == "submit":
+                runtime["name_draft"] = None
                 save_pet_state(pet_data)
+        elif kind == "submit":
+            runtime["name_draft"] = None
     elif eid.startswith("tog:") and kind == "change":
         key = eid.split(":", 1)[1]
         if key in pet_data["toggles"]:
@@ -944,6 +959,15 @@ def on_shutdown(_):
 
 
 def anim_tick():
+    now_m = time.monotonic()
+    # Lightweight 0.35s hover check when user is active so notch hover name tag appears promptly
+    if runtime["state"] != "sleep" and (now_m - runtime["last_hover_poll"]) >= 0.35:
+        runtime["last_hover_poll"] = now_m
+        now_in = is_cursor_in_notch()
+        if now_in and not runtime["in_notch"]:
+            runtime["name_tag_until"] = now_m + NAME_TAG_DURATION
+        runtime["in_notch"] = now_in
+
     _refresh_state()
     if app._timers:
         # Run 30fps while name tag is fading or high-motion state active
