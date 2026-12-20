@@ -1,0 +1,281 @@
+"""Monochrome white vector costumes for every month's seasonal event."""
+
+import math
+import fenn
+from pet.shapes import (
+    BLACK,
+    WHITE,
+    _r,
+    _thin,
+    add_santa_cap,
+    add_vector_heart,
+)
+
+
+def _add_neck_scarf(shapes, hx, hy, hr, s):
+    """Cozy pure-white scarf wrapped cleanly at the neck below the chin."""
+    thin = _thin(s)
+    sy = hy + hr * 0.90
+    sw = hr * 0.72
+    # Hanging scarf tail on left shoulder
+    shapes.append(fenn.polygon([
+        [_r(hx - sw * 0.65), _r(sy)],
+        [_r(hx - sw * 0.25), _r(sy)],
+        [_r(hx - sw * 0.45), _r(sy + 4.0 * s)],
+        [_r(hx - sw * 0.92), _r(sy + 3.6 * s)],
+    ], fill=WHITE))
+    shapes.append(fenn.line([
+        [_r(hx - sw * 0.65), _r(sy)],
+        [_r(hx - sw * 0.92), _r(sy + 3.6 * s)],
+        [_r(hx - sw * 0.45), _r(sy + 4.0 * s)],
+        [_r(hx - sw * 0.25), _r(sy)],
+    ], color=BLACK, width=thin))
+    # Horizontal neck wrap band
+    bw = sw * 1.9
+    bh = 2.1 * s
+    shapes.append(fenn.rect(
+        _r(hx - bw * 0.5), _r(sy - bh * 0.45), _r(bw), _r(bh),
+        radius=_r(1.0 * s), fill=WHITE, stroke=BLACK, width=thin,
+    ))
+
+
+def _draw_party_hat(shapes, hx, hy, hr, s):
+    """New Year: tall striped cone party hat between the ears + pom/star tip."""
+    thin = _thin(s)
+    brim_y = hy - hr * 0.76
+    hw = hr * 0.36
+    tip_x = hx + hr * 0.06
+    tip_y = brim_y - 5.6 * s
+    pts = [[_r(hx - hw), _r(brim_y)], [_r(hx + hw), _r(brim_y)], [_r(tip_x), _r(tip_y)]]
+    shapes.append(fenn.polygon(pts, fill=WHITE))
+    shapes.append(fenn.line(pts, color=BLACK, width=thin, closed=True))
+    # Crisp festive band stripe
+    shapes.append(fenn.line([
+        [_r(hx - hw * 0.64), _r(brim_y - 2.0 * s)],
+        [_r(hx + hw * 0.68), _r(brim_y - 2.0 * s)],
+    ], color=BLACK, width=thin))
+    shapes.append(fenn.circle(_r(tip_x), _r(tip_y), _r(1.25 * s), fill=WHITE, stroke=BLACK, width=thin))
+
+
+def _draw_heart_headband(shapes, hx, hy, hr, s):
+    """Valentine's Day: sleek crown band with floating white bopper heart."""
+    thin = _thin(s)
+    shapes.append(fenn.arc(_r(hx), _r(hy), _r(hr * 0.96), -40, 40, color=BLACK, width=_r(max(1.2, 1.6 * s))))
+    shapes.append(fenn.arc(_r(hx), _r(hy), _r(hr * 0.96), -38, 38, color=WHITE, width=_r(max(0.8, 1.0 * s))))
+    # Stem & white vector heart with thin outline
+    top_y = hy - hr * 0.96
+    hy_c = top_y - 2.5 * s
+    shapes.append(fenn.line([[_r(hx), _r(top_y)], [_r(hx), _r(hy_c + 1.0 * s)]], color=WHITE, width=_r(max(0.9, 1.1 * s))))
+    add_vector_heart(shapes, hx, hy_c, 4.4 * s)
+    # Thin black outline on heart lobes so white heart reads cleanly
+    r = 4.4 * s * 0.34
+    shapes.append(fenn.arc(_r(hx - r * 0.85), _r(hy_c - r * 0.25), _r(r), -140, 20, color=BLACK, width=_r(max(0.55, 0.65 * s))))
+    shapes.append(fenn.arc(_r(hx + r * 0.85), _r(hy_c - r * 0.25), _r(r), -20, 140, color=BLACK, width=_r(max(0.55, 0.65 * s))))
+
+
+def _draw_top_hat(shapes, hx, hy, hr, s):
+    """St. Patrick's Day / Harvest: crisp miniature top hat with brim & buckle band."""
+    thin = _thin(s)
+    brim_y = hy - hr * 0.82
+    cw = hr * 0.38
+    ch = 4.3 * s
+    bw = cw * 2.85
+    # Hat crown
+    shapes.append(fenn.rect(_r(hx - cw), _r(brim_y - ch), _r(cw * 2.0), _r(ch), radius=_r(0.7 * s), fill=WHITE, stroke=BLACK, width=thin))
+    # Black belt band + white buckle
+    shapes.append(fenn.rect(_r(hx - cw * 0.95), _r(brim_y - 1.5 * s), _r(cw * 1.9), _r(1.1 * s), fill=BLACK))
+    shapes.append(fenn.rect(_r(hx - 0.85 * s), _r(brim_y - 1.45 * s), _r(1.7 * s), _r(1.0 * s), fill=WHITE, stroke=BLACK, width=_r(max(0.5, 0.55 * s))))
+    # Brim
+    shapes.append(fenn.line([[_r(hx - bw * 0.5), _r(brim_y)], [_r(hx + bw * 0.5), _r(brim_y)]], color=BLACK, width=_r(max(1.2, 1.55 * s))))
+    shapes.append(fenn.line([[_r(hx - bw * 0.46), _r(brim_y)], [_r(hx + bw * 0.46), _r(brim_y)]], color=WHITE, width=_r(max(0.7, 0.85 * s))))
+
+
+def _draw_bunny_headband(shapes, hx, hy, hr, s):
+    """Easter: plump white bunny ears on a sleek headband between the cat ears."""
+    thin = _thin(s)
+    shapes.append(fenn.arc(_r(hx), _r(hy), _r(hr * 0.96), -40, 40, color=BLACK, width=_r(max(1.1, 1.4 * s))))
+    for side in (-1, 1):
+        bx = hx + side * hr * 0.24
+        by = hy - hr * 0.92
+        mx = hx + side * hr * 0.34
+        my = by - 2.6 * s
+        tx = hx + side * hr * 0.42
+        ty = by - 4.7 * s
+        for px, py, r in ((bx, by, 1.05 * s), (mx, my, 1.15 * s), (tx, ty, 0.95 * s)):
+            shapes.append(fenn.circle(_r(px), _r(py), _r(r), fill=WHITE, stroke=BLACK, width=thin))
+        for px, py, r in ((bx, by, 1.0 * s), (mx, my, 1.1 * s), (tx, ty, 0.9 * s)):
+            shapes.append(fenn.circle(_r(px), _r(py), _r(r), fill=WHITE))
+
+
+def _draw_leaf_sprout(shapes, hx, hy, hr, s):
+    """Earth Day: curved sprout stem & two angled teardrop leaves between the ears."""
+    thin = _thin(s)
+    base_y = hy - hr * 0.88
+    top_y = base_y - 2.8 * s
+    shapes.append(fenn.line([[_r(hx), _r(base_y)], [_r(hx), _r(top_y)]], color=BLACK, width=_r(max(1.1, 1.4 * s))))
+    shapes.append(fenn.line([[_r(hx), _r(base_y)], [_r(hx), _r(top_y)]], color=WHITE, width=_r(max(0.7, 0.9 * s))))
+    for side in (-1, 1):
+        pts = [
+            [_r(hx), _r(top_y)],
+            [_r(hx + side * 1.4 * s), _r(top_y - 1.9 * s)],
+            [_r(hx + side * 3.1 * s), _r(top_y - 1.4 * s)],
+            [_r(hx + side * 1.7 * s), _r(top_y - 0.1 * s)],
+        ]
+        shapes.append(fenn.polygon(pts, fill=WHITE))
+        shapes.append(fenn.line(pts, color=BLACK, width=thin, closed=True))
+
+
+def _draw_blossom_crown(shapes, hx, hy, hr, s):
+    """May Day: three crisp white floral rosettes across crown between ears."""
+    thin = _thin(s)
+    cy = hy - hr * 0.88
+    for frac, r_mult in ((-0.36, 0.85), (0.0, 1.05), (0.36, 0.85)):
+        fx = hx + frac * hr
+        fy = cy + abs(frac) * 1.4 * s
+        r = 1.55 * s * r_mult
+        shapes.append(fenn.circle(_r(fx), _r(fy), _r(r), fill=WHITE, stroke=BLACK, width=thin))
+        shapes.append(fenn.circle(_r(fx), _r(fy), _r(r * 0.36), fill=BLACK))
+
+
+def _draw_sun_hat(shapes, hx, hy, hr, s):
+    """Summer Solstice: breezy wide straw hat sitting cleanly between/above crown."""
+    thin = _thin(s)
+    brim_y = hy - hr * 0.78
+    cw = hr * 0.44
+    bw = hr * 1.30
+    # Rounded dome crown
+    shapes.append(fenn.circle(_r(hx), _r(brim_y - 1.1 * s), _r(cw), fill=WHITE, stroke=BLACK, width=thin))
+    # Wide flat sun brim
+    shapes.append(fenn.line([[_r(hx - bw * 0.5), _r(brim_y)], [_r(hx + bw * 0.5), _r(brim_y)]], color=BLACK, width=_r(max(1.3, 1.75 * s))))
+    shapes.append(fenn.line([[_r(hx - bw * 0.46), _r(brim_y)], [_r(hx + bw * 0.46), _r(brim_y)]], color=WHITE, width=_r(max(0.8, 1.05 * s))))
+    # Thin ribbon band above brim
+    shapes.append(fenn.line([[_r(hx - cw * 0.85), _r(brim_y - 0.85 * s)], [_r(hx + cw * 0.85), _r(brim_y - 0.85 * s)]], color=BLACK, width=thin))
+
+
+def _draw_star_crown(shapes, hx, hy, hr, s):
+    """Mid-Summer: five-point star crest on a slender crown arc."""
+    thin = _thin(s)
+    shapes.append(fenn.arc(_r(hx), _r(hy), _r(hr * 0.96), -40, 40, color=BLACK, width=_r(max(1.0, 1.3 * s))))
+    cx = hx
+    cy = hy - hr * 0.96 - 2.3 * s
+    r_out = 2.4 * s
+    r_in = 1.05 * s
+    pts = []
+    for i in range(10):
+        ang = -math.pi * 0.5 + i * (math.pi / 5.0)
+        r = r_out if i % 2 == 0 else r_in
+        pts.append([_r(cx + math.cos(ang) * r), _r(cy + math.sin(ang) * r)])
+    # Draw overlapping convex triangles cleanly so Fenn fills properly
+    for i in range(5):
+        a0 = -math.pi * 0.5 + i * (2 * math.pi / 5.0)
+        a_l = a0 - math.pi / 5.0
+        a_r = a0 + math.pi / 5.0
+        tri = [
+            [_r(cx), _r(cy)],
+            [_r(cx + math.cos(a_l) * r_in), _r(cy + math.sin(a_l) * r_in)],
+            [_r(cx + math.cos(a0) * r_out), _r(cy + math.sin(a0) * r_out)],
+            [_r(cx + math.cos(a_r) * r_in), _r(cy + math.sin(a_r) * r_in)],
+        ]
+        shapes.append(fenn.polygon(tri, fill=WHITE))
+    shapes.append(fenn.line(pts, color=BLACK, width=_r(max(0.55, 0.65 * s)), closed=True))
+
+
+def _draw_royal_crown(shapes, hx, hy, hr, s):
+    """Int'l Cat Day: three-pointed royal crown between the ears."""
+    thin = _thin(s)
+    by = hy - hr * 0.78
+    w = hr * 0.44
+    h = 3.6 * s
+    # Three crisp points
+    for px, py in ((hx - w * 0.9, by - h * 0.8), (hx, by - h), (hx + w * 0.9, by - h * 0.8)):
+        shapes.append(fenn.polygon([[_r(hx - w * 0.45), _r(by)], [_r(hx + w * 0.45), _r(by)], [_r(px), _r(py)]], fill=WHITE))
+    shapes.append(fenn.polygon([
+        [_r(hx - w), _r(by)],
+        [_r(hx + w), _r(by)],
+        [_r(hx + w * 0.85), _r(by - h * 0.45)],
+        [_r(hx - w * 0.85), _r(by - h * 0.45)],
+    ], fill=WHITE))
+    outline = [
+        [_r(hx - w), _r(by)],
+        [_r(hx - w * 0.9), _r(by - h * 0.8)],
+        [_r(hx - w * 0.42), _r(by - h * 0.4)],
+        [_r(hx), _r(by - h)],
+        [_r(hx + w * 0.42), _r(by - h * 0.4)],
+        [_r(hx + w * 0.9), _r(by - h * 0.8)],
+        [_r(hx + w), _r(by)],
+    ]
+    shapes.append(fenn.line(outline, color=BLACK, width=thin, closed=True))
+    for px, py in ((hx - w * 0.9, by - h * 0.8), (hx, by - h), (hx + w * 0.9, by - h * 0.8)):
+        shapes.append(fenn.circle(_r(px), _r(py), _r(0.75 * s), fill=WHITE, stroke=BLACK, width=_r(max(0.55, 0.6 * s))))
+
+
+def _draw_beret(shapes, hx, hy, hr, s):
+    """Autumn Equinox: tilted cozy French beret with tiny top stem."""
+    thin = _thin(s)
+    cy = hy - hr * 0.82
+    r = hr * 0.44
+    shapes.append(fenn.circle(_r(hx - r * 0.45), _r(cy - 0.5 * s), _r(r * 0.85), fill=WHITE, stroke=BLACK, width=thin))
+    shapes.append(fenn.circle(_r(hx + r * 0.35), _r(cy - 0.8 * s), _r(r * 0.85), fill=WHITE, stroke=BLACK, width=thin))
+    shapes.append(fenn.circle(_r(hx - 0.1 * r), _r(cy - 0.7 * s), _r(r * 0.86), fill=WHITE))
+    shapes.append(fenn.line([[_r(hx - r * 1.15), _r(cy + 0.3 * s)], [_r(hx + r * 1.05), _r(cy + 0.1 * s)]], color=BLACK, width=thin))
+    shapes.append(fenn.line([[_r(hx), _r(cy - r * 1.45)], [_r(hx + 0.5 * s), _r(cy - r * 1.85)]], color=BLACK, width=thin))
+
+
+def _draw_witch_hat(shapes, hx, hy, hr, s):
+    """Halloween: classic wide-brim pointed crooked witch hat."""
+    thin = _thin(s)
+    brim_y = hy - hr * 0.78
+    cw = hr * 0.42
+    bw = hr * 1.32
+    tip_x = hx + hr * 0.45
+    tip_y = brim_y - 5.8 * s
+    pts = [[_r(hx - cw), _r(brim_y)], [_r(hx + cw), _r(brim_y)], [_r(tip_x), _r(tip_y)]]
+    shapes.append(fenn.polygon(pts, fill=WHITE))
+    shapes.append(fenn.line(pts, color=BLACK, width=thin, closed=True))
+    shapes.append(fenn.line([[_r(hx - cw * 0.92), _r(brim_y - 0.85 * s)], [_r(hx + cw * 0.92), _r(brim_y - 0.85 * s)]], color=BLACK, width=_r(max(1.0, 1.3 * s))))
+    shapes.append(fenn.line([[_r(hx - bw * 0.5), _r(brim_y)], [_r(hx + bw * 0.5), _r(brim_y)]], color=BLACK, width=_r(max(1.2, 1.55 * s))))
+    shapes.append(fenn.line([[_r(hx - bw * 0.45), _r(brim_y)], [_r(hx + bw * 0.45), _r(brim_y)]], color=WHITE, width=_r(max(0.7, 0.9 * s))))
+
+
+def _draw_harvest_hat(shapes, hx, hy, hr, s):
+    """Thanksgiving: cozy acorn/harvest knit cap with top stem & ribbed brim."""
+    thin = _thin(s)
+    brim_y = hy - hr * 0.78
+    dome_r = hr * 0.48
+    shapes.append(fenn.line([[_r(hx), _r(brim_y - dome_r - 0.3 * s)], [_r(hx), _r(brim_y - dome_r - 1.7 * s)]], color=BLACK, width=_r(max(1.2, 1.5 * s))))
+    shapes.append(fenn.circle(_r(hx), _r(brim_y - 0.4 * s), _r(dome_r), fill=WHITE, stroke=BLACK, width=thin))
+    bw = dome_r * 2.25
+    shapes.append(fenn.rect(_r(hx - bw * 0.5), _r(brim_y - 0.9 * s), _r(bw), _r(1.9 * s), radius=_r(0.9 * s), fill=WHITE, stroke=BLACK, width=thin))
+
+
+_COSTUME_DRAWERS = {
+    "new_year": _draw_party_hat,
+    "valentine": _draw_heart_headband,
+    "st_patrick": _draw_top_hat,
+    "easter": _draw_bunny_headband,
+    "earth_day": _draw_leaf_sprout,
+    "may_day": _draw_blossom_crown,
+    "summer": _draw_sun_hat,
+    "midsummer": _draw_star_crown,
+    "cat_day": _draw_royal_crown,
+    "autumn": _draw_beret,
+    "halloween": _draw_witch_hat,
+    "thanksgiving": _draw_harvest_hat,
+}
+
+
+def add_event_costume(shapes, costume_id, hx, hy, hr, s, breath=0.0, compact=False):
+    """Draws the seasonal monochrome costume cleanly (max 1 headpiece)."""
+    if not costume_id:
+        return
+    if costume_id == "christmas":
+        add_santa_cap(shapes, hx, hy, hr, s, 1.0, breath)
+        if not compact:
+            _add_neck_scarf(shapes, hx, hy, hr, s)
+        return
+
+    drawer = _COSTUME_DRAWERS.get(costume_id)
+    if drawer is not None:
+        drawer(shapes, hx, hy, hr, s)
+        if costume_id == "autumn" and not compact:
+            _add_neck_scarf(shapes, hx, hy, hr, s)

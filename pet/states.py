@@ -32,6 +32,7 @@ DEFAULT_REACTION_TOGGLES = {
     "meeting": True,
     "charging": True,
     "hydrate": True,
+    "costumes": True,
     "dance": True,
     "hot": True,
     "focus": True,

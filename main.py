@@ -19,6 +19,7 @@ for _stream in (sys.stdout, sys.stdin):
 
 import fenn
 from pet.animation import PetAnimator
+from pet.events import EVENT_IDS, EVENT_META, get_active_event, get_next_event
 from pet.render import render_pet_canvas
 from pet.shapes import name_tag_bounds
 from pet.states import (
@@ -247,6 +248,10 @@ runtime = {
     "prev_bat_pct": None,
     "feed_window_start": 0.0,
     "feed_count": 0,
+    "preview_costume": None,
+    "event_cache_date": "",
+    "active_event": None,
+    "next_event": None,
     "sensors": {
         "cpu_percent": 0.0,
         "battery_percent": None,
@@ -289,6 +294,24 @@ def _record_play_session():
         runtime["last_play_ts"] = now
 
 
+def _sync_events_cache():
+    today = _today_iso()
+    if runtime.get("event_cache_date") != today:
+        runtime["event_cache_date"] = today
+        runtime["active_event"] = get_active_event()
+        runtime["next_event"] = get_next_event()
+
+
+def _resolved_costume():
+    if runtime.get("preview_costume"):
+        return runtime["preview_costume"]
+    if not pet_data["toggles"].get("costumes", True):
+        return None
+    _sync_events_cache()
+    ev = runtime.get("active_event")
+    return ev["id"] if ev else None
+
+
 def _sync_pill_badge():
     """Mirrors Focus countdown onto Fenn's collapsed pill cleanly (no flicker)."""
     if runtime["focus_active"]:
@@ -329,7 +352,11 @@ def _refresh_state():
         runtime["prev_state"] = runtime["state"]
     runtime["state"] = new_state
     sync_derived_fields(pet_data, state=new_state)
-    animator.set_state(new_state, cursor_side=runtime["sensors"].get("cursor_side", 0))
+    animator.set_state(
+        new_state,
+        cursor_side=runtime["sensors"].get("cursor_side", 0),
+        costume=_resolved_costume(),
+    )
     _sync_pill_badge()
 
 
@@ -489,13 +516,39 @@ def build_page_view(pose):
             fenn.text(mood, size="small", color="white"),
         ], gap=4, align="center"),
     ]
+    if runtime.get("preview_costume"):
+        meta = EVENT_META.get(runtime["preview_costume"], {})
+        ev_str = f"Preview: {meta.get('name', '')} ({meta.get('costume', '')})"
+    elif pet_data["toggles"].get("costumes", True):
+        _sync_events_cache()
+        ev = runtime.get("active_event")
+        nxt = runtime.get("next_event")
+        if ev:
+            d = ev["days_until"]
+            when = "Today!" if d == 0 else (f"in {d}d" if d > 0 else f"{-d}d ago")
+            ev_str = f"{ev['name']} ({when}) · {ev['costume']}"
+        elif nxt:
+            ev_str = f"Next: {nxt['name']} in {nxt['days_until']}d"
+        else:
+            ev_str = ""
+    else:
+        ev_str = ""
+
     if sdata.get("media_playing") and sdata.get("media_title"):
         m_title = str(sdata.get("media_title", ""))
         m_artist = str(sdata.get("media_artist", ""))
         track = f"{m_title} — {m_artist}" if m_artist else m_title
         hero_children.append(fenn.row([
             fenn.icon("music-note", size=11, color="dim"),
-            fenn.text(track[:46], size="small", color="dim"),
+            fenn.text(track[:42], size="small", color="dim"),
+            fenn.spacer(),
+            fenn.text(ev_str, size="small", color="faint") if ev_str else fenn.spacer(size=0),
+        ], gap=4, align="center"))
+    elif ev_str:
+        hero_children.append(fenn.row([
+            fenn.icon("sparkle", size=11, color="dim"),
+            fenn.text(ev_str, size="small", color="dim"),
+            fenn.spacer(),
         ], gap=4, align="center"))
 
     yarn_moving = bool(pose.get("play", {}).get("actively_playing"))
@@ -591,6 +644,7 @@ def build_page_view(pose):
             ("meeting", "Quiet Call / Mic mode"),
             ("hydrate", "Hydrate / Break nudge"),
             ("charging", "Plug-in / Full battery"),
+            ("costumes", "Monthly costumes (±5d)"),
             ("dance", "Dance (music)"),
             ("hot", "Hot (CPU >= 85%)"),
             ("focus", "Focus (timer)"),
@@ -602,6 +656,8 @@ def build_page_view(pose):
         on_cnt = sum(1 for k, _ in toggle_items if toggles.get(k, True))
         input_name = name if runtime["name_draft"] is None else runtime["name_draft"]
         focus_idx = FOCUS_OPTIONS.index(focus_mins_cfg) if focus_mins_cfg in FOCUS_OPTIONS else 1
+        prev_cid = runtime.get("preview_costume")
+        prev_lbl = EVENT_META[prev_cid]["name"] if prev_cid in EVENT_META else "Auto (±5d)"
         identity_card = fenn.card([
             fenn.row([
                 fenn.text("Pet Name", color="white", bold=True),
@@ -610,7 +666,15 @@ def build_page_view(pose):
                 fenn.text("Focus", size="small", color="dim"),
                 fenn.chips("focus_dur", ["15m", "25m", "50m"], selected=focus_idx),
             ], gap=6, align="center"),
-        ], padding=8, gap=4)
+            fenn.row([
+                fenn.text("Costume", size="small", color="dim"),
+                fenn.button("costume_prev", icon="caret-left", tooltip="Previous monthly costume"),
+                fenn.text(prev_lbl, size="small", color="white", bold=bool(prev_cid)),
+                fenn.button("costume_next", icon="caret-right", tooltip="Next monthly costume"),
+                fenn.spacer(),
+                fenn.button("costume_auto", label="Auto", primary=(prev_cid is None), tooltip="Use calendar ±5 days"),
+            ], gap=5, align="center"),
+        ], padding=8, gap=5)
         reactions_card = fenn.card([
             fenn.row([
                 fenn.text("Reactions & Sensors", size="small", color="white", bold=True),
@@ -833,6 +897,19 @@ def on_event(msg):
         if 0 <= idx < len(FOCUS_OPTIONS):
             pet_data["focus_minutes"] = FOCUS_OPTIONS[idx]
             save_pet_state(pet_data)
+    elif eid == "costume_prev" and kind == "click":
+        cur = runtime.get("preview_costume")
+        idx = (EVENT_IDS.index(cur) - 1) % len(EVENT_IDS) if cur in EVENT_IDS else len(EVENT_IDS) - 1
+        runtime["preview_costume"] = EVENT_IDS[idx]
+        _refresh_state()
+    elif eid == "costume_next" and kind == "click":
+        cur = runtime.get("preview_costume")
+        idx = (EVENT_IDS.index(cur) + 1) % len(EVENT_IDS) if cur in EVENT_IDS else 0
+        runtime["preview_costume"] = EVENT_IDS[idx]
+        _refresh_state()
+    elif eid == "costume_auto" and kind == "click":
+        runtime["preview_costume"] = None
+        _refresh_state()
     elif eid == "act_copy" and kind == "click":
         nm = pet_data.get("name") or "Mochi"
         stg = str(pet_data.get("stage", "kitten")).title()

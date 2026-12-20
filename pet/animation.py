@@ -86,6 +86,7 @@ class PetAnimator:
         self.eat_kind = "plain"
         self.eat_started_at = 0.0
         self.eat_dur = 3.5
+        self.active_costume = None
         self.pose = dict(_STATE_POSES["idle"])
 
     def trigger_eat(self, kind="plain", duration=3.5):
@@ -93,9 +94,10 @@ class PetAnimator:
         self.eat_started_at = time.monotonic()
         self.eat_dur = max(0.5, float(duration))
 
-    def set_state(self, state, cursor_side=0):
+    def set_state(self, state, cursor_side=0, costume=None):
         now = time.monotonic()
         self.cursor_target = float(clamp(cursor_side, -1.0, 1.0))
+        self.active_costume = costume
         if state != self.to_state:
             self.from_state = self.to_state
             self.to_state = state
@@ -256,4 +258,5 @@ class PetAnimator:
             "purr_intensity": self.purr_intensity,
             "eat_kind": self.eat_kind,
             "eat_prog": eat_prog,
+            "costume": self.active_costume,
         }

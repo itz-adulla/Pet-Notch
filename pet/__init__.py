@@ -1,6 +1,7 @@
 """Notch Pet smooth vector shapes, state machine, and parametric animator."""
 
 from pet.animation import PetAnimator
+from pet.events import EVENT_CATALOG, EVENT_IDS, EVENT_META, get_active_event, get_next_event
 from pet.play import YarnPlayController
 from pet.render import render_pet_canvas
 from pet.states import (
@@ -13,6 +14,11 @@ from pet.states import (
 
 __all__ = [
     "PetAnimator",
+    "EVENT_CATALOG",
+    "EVENT_IDS",
+    "EVENT_META",
+    "get_active_event",
+    "get_next_event",
     "YarnPlayController",
     "render_pet_canvas",
     "ALL_STATES",

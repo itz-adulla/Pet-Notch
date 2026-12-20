@@ -2,6 +2,7 @@
 
 import math
 import fenn
+from pet.costumes import add_event_costume
 from pet.shapes import (
     BLACK,
     WHITE,
@@ -35,8 +36,8 @@ _STAGE_SCALE = {
 }
 
 
-def _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=None):
-    """Draws at most ONE headpiece (santa cap only in sleep; optional beanie in focus)."""
+def _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=None, compact=False):
+    """Draws at most ONE headpiece (sleep santa cap > seasonal costume > focus beanie)."""
     if equipped_hat == "beanie":
         add_focus_beanie(shapes, hx, hy, hr, s)
         return
@@ -47,6 +48,11 @@ def _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=None):
     santa_settle = pose.get("santa", 0.0)
     if santa_settle > 0.02:
         add_santa_cap(shapes, hx, hy, hr, s, santa_settle, pose["breath"])
+        return
+
+    costume_id = pose.get("costume")
+    if costume_id:
+        add_event_costume(shapes, costume_id, hx, hy, hr, s, breath=pose["breath"], compact=compact)
         return
 
     if pose["state"] == "focus":
@@ -143,7 +149,7 @@ def render_compact_cat(w, h, pose, muted=False, equipped_hat=None,
     shapes = []
     add_head_and_ears(shapes, hx, hy, hr, s, pose["ear_droop"], pose["ear_twitch"], pose["ear_twitch_side"])
     add_face_cutouts(shapes, hx, hy, hr, s, pose)
-    _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=equipped_hat)
+    _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=equipped_hat, compact=True)
 
     if not muted and pose["state"] == "love":
         add_vector_heart(shapes, hx + hr * 0.85, hy - hr * 0.85, 3.8 * s)
@@ -212,8 +218,8 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     # 5. Cut-out black facial features (small oval eyes, triangle nose, w-mouth, whiskers)
     add_face_cutouts(shapes, hx, hy, hr, s, pose)
 
-    # 6. Single optional headpiece (white santa cap on sleep; beanie on focus)
-    _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=equipped_hat)
+    # 6. Single optional headpiece (white santa cap on sleep > seasonal costume > beanie on focus)
+    _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=equipped_hat, compact=False)
 
     # 7. Purr lines, charging plug, fish/plain treat & interactive yarn ball
     add_purr_lines(shapes, hx, hy, hr, s, pose["phase"], pose.get("purr_intensity", 0.0))
