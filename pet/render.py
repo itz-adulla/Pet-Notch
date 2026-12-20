@@ -14,6 +14,7 @@ from pet.shapes import (
     add_face_cutouts,
     add_fish_treat,
     add_focus_beanie,
+    add_gaming_headset,
     add_head_and_ears,
     add_knock_object,
     add_laser_dot,
@@ -39,7 +40,7 @@ _STAGE_SCALE = {
 
 
 def _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=None):
-    """Draws at most ONE headpiece (santa cap only in sleep; optional beanie in focus)."""
+    """Draws at most ONE headpiece (sleep santa cap > gaming headset > focus beanie)."""
     if equipped_hat == "beanie":
         add_focus_beanie(shapes, hx, hy, hr, s)
         return
@@ -50,6 +51,10 @@ def _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=None):
     santa_settle = pose.get("santa", 0.0)
     if santa_settle > 0.02:
         add_santa_cap(shapes, hx, hy, hr, s, santa_settle, pose["breath"])
+        return
+
+    if pose["state"] == "gaming":
+        add_gaming_headset(shapes, hx, hy, hr, s)
         return
 
     if pose["state"] == "focus":
@@ -88,9 +93,16 @@ def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted):
         bob = abs(math.sin(phase * 5.0)) * 3.2 * s
         add_music_note(shapes, hx + hr + 5.2 * s, hy - 4.5 * s - bob, 6.2 * s)
 
-    elif st == "hot":
+    elif st == "hot" or (st == "gaming" and pose.get("gaming_stress", 0) >= 2):
         prog = (phase * 1.4) % 1.0
         add_sweat_drop(shapes, hx + hr + 3.2 * s, hy - 3.0 * s + prog * 6.5 * s, 3.8 * s, alpha=1.0 - prog * 0.7)
+
+    elif st == "meeting":
+        # Small "quiet" bubble ONCE at the start (< 3.0s), then zero bubbles/clutter
+        age = float(pose.get("state_age", 9.9))
+        if age < 3.0:
+            alpha = 1.0 if age < 2.2 else max(0.0, (3.0 - age) / 0.8)
+            add_speech_bubble(shapes, hx + hr + 6.5 * s, hy - 5.2 * s, "quiet", s, alpha=alpha)
 
     elif st == "tired":
         bx_i = hx + hr + 2.5 * s
@@ -128,7 +140,7 @@ def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted):
     elif st == "sad":
         shapes.append(fenn.label(_r(hx + hr + 4.5 * s), _r(hy - 4.0 * s), "?", size=max(9, int(round(10 * s))), color=WHITE, anchor="center", bold=True))
 
-    if pose.get("behavior") == "reunion_joy" or st == "battery_full":
+    if st != "meeting" and (pose.get("behavior") == "reunion_joy" or st == "battery_full"):
         add_vector_heart(shapes, hx + hr + 4.5 * s, hy - hr * 0.5, 3.8 * s)
 
 

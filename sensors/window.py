@@ -1,4 +1,4 @@
-"""Active window title and process detection via ctypes (fails silently)."""
+"""Active window title, process, and fullscreen detection via ctypes (fails silently)."""
 
 import ctypes
 import os
@@ -9,8 +9,24 @@ CODING_EXES = {
     "devenv.exe", "idea64.exe", "zed.exe", "sublime_text.exe",
     "windowsterminal.exe", "wt.exe", "powershell.exe", "cmd.exe",
 }
-MEETING_EXES = {"zoom.exe", "teams.exe", "ms-teams.exe", "webex.exe"}
-MEETING_WORDS = ("zoom meeting", "google meet", "microsoft teams", "meet.google.com", "huddle")
+
+_SHELL_EXES = frozenset({
+    "explorer.exe", "searchhost.exe", "shellexperiencehost.exe",
+    "startmenuexperiencehost.exe", "lockapp.exe", "fenn.exe",
+})
+_SHELL_CLASSES = frozenset({"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"})
+_GWL_STYLE = -16
+_WS_CAPTION = 0x00C00000
+_MONITOR_DEFAULTTONEAREST = 2
+
+
+class _MONITORINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("rcMonitor", wintypes.RECT),
+        ("rcWork", wintypes.RECT),
+        ("dwFlags", wintypes.DWORD),
+    ]
 
 
 def _exe_from_pid(pid):
@@ -28,13 +44,59 @@ def _exe_from_pid(pid):
         kernel32.CloseHandle(handle)
 
 
+def _is_fullscreen_window(user32, hwnd, exe):
+    """Returns True if a non-shell foreground window covers its entire monitor."""
+    try:
+        if exe in _SHELL_EXES or not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+            return False
+        cls_buf = ctypes.create_unicode_buffer(64)
+        if user32.GetClassNameW(hwnd, cls_buf, 64) and cls_buf.value in _SHELL_CLASSES:
+            return False
+
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            return False
+        mon = user32.MonitorFromWindow(hwnd, _MONITOR_DEFAULTTONEAREST)
+        if not mon:
+            return False
+        mi = _MONITORINFO()
+        mi.cbSize = ctypes.sizeof(_MONITORINFO)
+        if not user32.GetMonitorInfoW(mon, ctypes.byref(mi)):
+            return False
+
+        m = mi.rcMonitor
+        w = mi.rcWork
+        covers_mon = (
+            rect.left <= m.left + 1
+            and rect.top <= m.top + 1
+            and rect.right >= m.right - 1
+            and rect.bottom >= m.bottom - 1
+        )
+        if not covers_mon:
+            return False
+
+        # If taskbar is visible (rcWork != rcMonitor), maximized windows stop above taskbar
+        # (unless extending only by DWM shadow); borderless/fullscreen windows cover rcMonitor.
+        if (m.bottom - w.bottom) > 4 or (m.top - w.top) < -4:
+            return rect.bottom >= m.bottom - 1 and abs(rect.left - m.left) <= 2
+
+        # Auto-hide taskbar fallback: exclude standard titled maximized DWM frames (-7/-8px inset)
+        style = user32.GetWindowLongW(hwnd, _GWL_STYLE)
+        has_caption = (style & _WS_CAPTION) == _WS_CAPTION
+        if not has_caption:
+            return True
+        return abs(rect.left - m.left) <= 2 and abs(rect.right - m.right) <= 2
+    except Exception:
+        return False
+
+
 def read_active_window():
-    """Returns {title: str, exe: str, is_coding: bool}, failing silently."""
+    """Returns {title, exe, is_coding, is_fullscreen}, failing silently."""
     try:
         user32 = ctypes.windll.user32
         hwnd = user32.GetForegroundWindow()
         if not hwnd or hwnd == user32.GetShellWindow():
-            return {"title": "", "exe": "", "is_coding": False}
+            return {"title": "", "exe": "", "is_coding": False, "is_fullscreen": False}
         length = user32.GetWindowTextLengthW(hwnd)
         title = ""
         if length > 0:
@@ -44,13 +106,11 @@ def read_active_window():
         pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         exe = _exe_from_pid(pid.value) if pid.value else ""
-        low_t = title.lower()
-        is_meeting = (exe in MEETING_EXES and "meeting" in low_t) or any(w in low_t for w in MEETING_WORDS)
         return {
             "title": title,
             "exe": exe,
             "is_coding": exe in CODING_EXES,
-            "is_meeting": is_meeting,
+            "is_fullscreen": _is_fullscreen_window(user32, hwnd, exe),
         }
     except Exception:
-        return {"title": "", "exe": "", "is_coding": False, "is_meeting": False}
+        return {"title": "", "exe": "", "is_coding": False, "is_fullscreen": False}

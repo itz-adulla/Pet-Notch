@@ -193,6 +193,34 @@ def add_paws(shapes, bx, bottom_y, s, curl, pose=None, hx=0.0, hy=0.0):
                 [_r(fx), _r(py)],
             ], color=WHITE, width=_r(pw * 1.2)))
             shapes.append(fenn.arc(_r(fx), _r(py), _r(pw * 1.05), -60, 120, color=BLACK, width=thin))
+        elif pose.get("state") == "meeting" and pose.get("state_age", 9.9) < 3.0 and side == 1:
+            # Tiny white "shhh" finger-to-mouth gesture once at meeting start
+            custom_right = True
+            age = float(pose.get("state_age", 0.0))
+            if age < 0.35:
+                shhh_env = age / 0.35
+            elif age > 2.35:
+                shhh_env = max(0.0, (3.0 - age) / 0.65)
+            else:
+                shhh_env = 1.0
+            shhh_env = shhh_env * shhh_env * (3.0 - 2.0 * shhh_env)
+            gx = hx + 0.8 * s
+            gy = hy + 3.2 * s
+            fx = fx + (gx - fx) * shhh_env
+            py = py + (gy - py) * shhh_env
+            if shhh_env > 0.08:
+                shapes.append(fenn.line([
+                    [_r(bx + 2.4 * s), _r(top_y - 0.8 * s)],
+                    [_r(fx), _r(py)],
+                ], color=BLACK, width=_r(pw * 1.15 + thin * 1.5)))
+                shapes.append(fenn.line([
+                    [_r(bx + 2.4 * s), _r(top_y - 0.8 * s)],
+                    [_r(fx), _r(py)],
+                ], color=WHITE, width=_r(pw * 1.1)))
+                # Raised vertical finger tip in front of mouth
+                f_top_y = py - 1.9 * s * shhh_env
+                shapes.append(fenn.line([[_r(fx), _r(py)], [_r(fx), _r(f_top_y)]], color=BLACK, width=_r(1.35 * s + thin)))
+                shapes.append(fenn.line([[_r(fx), _r(py)], [_r(fx), _r(f_top_y)]], color=WHITE, width=_r(1.15 * s)))
         elif beh == "knock" and side == 1 and 0.30 <= prog <= 0.68:
             custom_right = True
             swipe = math.sin(((prog - 0.30) / 0.38) * math.pi)
@@ -358,13 +386,22 @@ def add_lightning_bolt(shapes, cx, cy, s, alpha=1.0):
     ], fill=col))
 
 
-def add_speech_bubble(shapes, bx, by, label_txt, s):
-    """Small white speech bubble with thin black outline and text ('?' or '...')."""
+def add_speech_bubble(shapes, bx, by, label_txt, s, alpha=1.0):
+    """Small white speech bubble with thin black outline and text ('?', '...', or 'quiet')."""
+    if alpha <= 0.03:
+        return
+    w_col = _white_alpha(alpha)
+    b_col = _black_alpha(alpha)
     thin = _thin(s)
-    bw = 8.4 * s if label_txt == "..." else 6.6 * s
+    if label_txt == "quiet":
+        bw = 13.8 * s
+    elif label_txt == "...":
+        bw = 8.4 * s
+    else:
+        bw = 6.6 * s
     bh = 6.2 * s
-    shapes.append(fenn.rect(_r(bx - bw * 0.5), _r(by - bh * 0.5), _r(bw), _r(bh), radius=_r(2.4 * s), fill=WHITE, stroke=BLACK, width=thin))
-    shapes.append(fenn.label(_r(bx), _r(by), label_txt, size=max(7, int(round(7.5 * s))), color=BLACK, anchor="center", bold=True))
+    shapes.append(fenn.rect(_r(bx - bw * 0.5), _r(by - bh * 0.5), _r(bw), _r(bh), radius=_r(2.4 * s), fill=w_col, stroke=b_col, width=thin))
+    shapes.append(fenn.label(_r(bx), _r(by), label_txt, size=max(7, int(round((6.6 if label_txt == "quiet" else 7.5) * s))), color=b_col, anchor="center", bold=True))
 
 
 def add_download_package(shapes, bx, bottom_y, s, prog):
@@ -472,6 +509,51 @@ def add_santa_cap(shapes, hx, hy, hr, s, settle, breath):
     shapes.append(fenn.circle(_r(tip_x), _r(tip_y), _r(1.45 * s), fill=WHITE, stroke=BLACK, width=thin))
 
 
+def add_gaming_headset(shapes, hx, hy, hr, s):
+    """Small white gaming headset: band between ears, one ear cup, and mic boom."""
+    thin = _thin(s)
+    band_w = max(1.4, 1.75 * s)
+    outer_w = _r(band_w + thin * 1.8)
+    inner_w = _r(band_w)
+
+    # Headband arc over crown between ears (-44..44 deg), angled down slightly toward left ear cup
+    arc_cy = hy + hr * 0.04
+    arc_r = hr * 1.01
+    shapes.append(fenn.arc(_r(hx), _r(arc_cy), _r(arc_r), -58, 42, color=BLACK, width=outer_w))
+    shapes.append(fenn.arc(_r(hx), _r(arc_cy), _r(arc_r), -58, 42, color=WHITE, width=inner_w))
+
+    # Connect band down smoothly on left cheek to ear cup
+    cup_x = hx - hr * 0.94
+    cup_y = hy + hr * 0.08
+    band_l_x = hx - arc_r * math.sin(math.radians(58))
+    band_l_y = arc_cy - arc_r * math.cos(math.radians(58))
+    shapes.append(fenn.line([[_r(band_l_x), _r(band_l_y)], [_r(cup_x), _r(cup_y)]], color=BLACK, width=outer_w))
+    shapes.append(fenn.line([[_r(band_l_x), _r(band_l_y)], [_r(cup_x), _r(cup_y)]], color=WHITE, width=inner_w))
+
+    # Mic boom curving from ear cup forward toward mouth
+    mic_mid_x = cup_x + 1.9 * s
+    mic_mid_y = cup_y + 2.8 * s
+    mic_tip_x = hx - hr * 0.28
+    mic_tip_y = hy + hr * 0.48
+    boom_w = max(0.85, 0.95 * s)
+    shapes.append(fenn.line(
+        [[_r(cup_x), _r(cup_y + 0.6 * s)], [_r(mic_mid_x), _r(mic_mid_y)], [_r(mic_tip_x), _r(mic_tip_y)]],
+        color=BLACK, width=_r(boom_w + thin * 1.4),
+    ))
+    shapes.append(fenn.line(
+        [[_r(cup_x), _r(cup_y + 0.6 * s)], [_r(mic_mid_x), _r(mic_mid_y)], [_r(mic_tip_x), _r(mic_tip_y)]],
+        color=WHITE, width=_r(boom_w),
+    ))
+    shapes.append(fenn.circle(_r(mic_tip_x), _r(mic_tip_y), _r(1.05 * s), fill=WHITE, stroke=BLACK, width=thin))
+
+    # Single ear cup (pure white oval/circle with thin black outline & vertical detail line)
+    cup_r = 2.25 * s
+    shapes.append(fenn.circle(_r(cup_x), _r(cup_y - 0.35 * s), _r(cup_r * 0.88), fill=WHITE, stroke=BLACK, width=thin))
+    shapes.append(fenn.circle(_r(cup_x), _r(cup_y + 0.35 * s), _r(cup_r * 0.88), fill=WHITE, stroke=BLACK, width=thin))
+    shapes.append(fenn.circle(_r(cup_x), _r(cup_y), _r(cup_r * 0.86), fill=WHITE))
+    shapes.append(fenn.line([[_r(cup_x - 0.4 * s), _r(cup_y - 0.85 * s)], [_r(cup_x - 0.4 * s), _r(cup_y + 0.85 * s)]], color=BLACK, width=thin))
+
+
 def add_focus_beanie(shapes, hx, hy, hr, s):
     """Simple small beanie sitting cleanly between the ears for focus state."""
     thin = _thin(s)
@@ -517,6 +599,19 @@ def add_face_cutouts(shapes, hx, hy, hr, s, pose):
         for side in (-1, 1):
             ex = hx + side * sep
             shapes.append(fenn.arc(_r(ex), _r(eye_y), _r(1.5 * s), 0, 270, color=BLACK, width=_r(max(1.0, 1.25 * s))))
+    elif st == "meeting":
+        if eye_open <= 0.26:
+            for side in (-1, 1):
+                ex = hx + side * sep
+                shapes.append(fenn.line([[_r(ex - 1.5 * s), _r(eye_y)], [_r(ex + 1.5 * s), _r(eye_y)]], color=BLACK, width=_r(max(1.0, 1.2 * s))))
+        else:
+            # Calm half-closed eyes for meeting mode
+            er = 1.0 * s
+            for side in (-1, 1):
+                ex = hx + side * sep
+                shapes.append(fenn.circle(_r(ex), _r(eye_y + 0.22 * s), _r(max(0.55, er)), fill=BLACK))
+                shapes.append(fenn.circle(_r(ex), _r(eye_y - 0.52 * s), _r(er * 1.15), fill=WHITE))
+                shapes.append(fenn.arc(_r(ex), _r(eye_y + 0.1 * s), _r(1.55 * s), -60, 60, color=BLACK, width=_r(max(0.95, 1.15 * s))))
     elif (st == "idle" and happy_b > 0.55) or beh in ("groom", "reunion_nudge"):
         # Happy / purring half-closed eyes
         for side in (-1, 1):

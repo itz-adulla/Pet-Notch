@@ -33,6 +33,7 @@ from pet.states import (
 )
 from sensors import (
     DownloadsWatcher,
+    GamingMonitor,
     MediaSessionReader,
     is_cursor_in_notch,
     read_active_window,
@@ -40,6 +41,7 @@ from sensors import (
     read_cursor_norm,
     read_cursor_side,
     read_idle_seconds,
+    read_meeting_status,
     read_network_status,
 )
 
@@ -89,6 +91,7 @@ def _fresh_stats(name="Mochi", muted=False, toggles=None):
         "last_seen": today,
         "last_care_ts": now_ts,
         "muted": muted,
+        "game_processes": [],
         "toggles": dict(toggles or DEFAULT_REACTION_TOGGLES),
     }
 
@@ -107,6 +110,7 @@ def load_pet_state():
                 "today_date", "today_active_minutes", "last_qualified_date",
                 "current_streak", "longest_streak", "total_pets",
                 "treats_fed", "play_sessions", "last_seen", "last_care_ts", "muted",
+                "game_processes",
             ):
                 if key in raw and raw[key] is not None:
                     base[key] = raw[key]
@@ -214,8 +218,12 @@ runtime = {
     "last_play_ts": 0.0,
     "in_notch": False,
     "name_tag_until": 0.0,
+    "debug_ctx": None,
+    "debug_ctx_until": 0.0,
+    "debug_gaming_stress": 0,
     "sensors": {
         "cpu_percent": 0.0,
+        "gpu_percent": 0.0,
         "battery_percent": None,
         "plugged_in": True,
         "idle_seconds": 0.0,
@@ -226,7 +234,10 @@ runtime = {
         "media_backend": "none",
         "window_title": "",
         "is_coding": False,
+        "is_fullscreen": False,
         "is_meeting": False,
+        "is_gaming": False,
+        "gaming_stress": 0,
         "net_connected": True,
         "download_done": None,
     },
@@ -258,12 +269,27 @@ def _record_play_session():
         runtime["last_play_ts"] = now
 
 
+def _effective_sensors():
+    sdata = dict(runtime["sensors"])
+    now = time.monotonic()
+    if runtime["debug_ctx"] and now < runtime["debug_ctx_until"]:
+        if runtime["debug_ctx"] == "meeting":
+            sdata["is_meeting"] = True
+        elif runtime["debug_ctx"] == "gaming":
+            sdata["is_gaming"] = True
+            sdata["gaming_stress"] = runtime["debug_gaming_stress"]
+    else:
+        runtime["debug_ctx"] = None
+    return sdata
+
+
 def _refresh_state():
-    sys_react, sys_age, sys_prog, critical_low_bat = sys_reactions.update(runtime["sensors"], pet_data["toggles"])
+    eff_sensors = _effective_sensors()
+    sys_react, sys_age, sys_prog, critical_low_bat = sys_reactions.update(eff_sensors, pet_data["toggles"])
     runtime["sensors"]["download_done"] = None
 
     new_state = fsm.evaluate(
-        runtime["sensors"],
+        eff_sensors,
         pet_data["toggles"],
         focus_active=runtime["focus_active"],
         ignored_days=_ignored_days(),
@@ -277,10 +303,11 @@ def _refresh_state():
     sync_derived_fields(pet_data, state=new_state)
     animator.set_state(
         new_state,
-        cursor_side=runtime["sensors"].get("cursor_side", 0),
+        cursor_side=eff_sensors.get("cursor_side", 0),
         mood_label=pet_data.get("mood_label", "content"),
         critical_low_bat=critical_low_bat,
         sys_reaction_prog=sys_prog,
+        gaming_stress=eff_sensors.get("gaming_stress", 0),
     )
 
 
@@ -482,6 +509,8 @@ def build_page_view(pose):
         toggles = pet_data["toggles"]
         toggle_items = [
             ("sleep", "Sleep (idle 5m)"),
+            ("meeting", "Meeting mode (mic/call)"),
+            ("gaming", "Gaming mode (game/GPU)"),
             ("dance", "Dance (music)"),
             ("hot", "Hot (CPU >= 85%)"),
             ("focus", "Focus (timer)"),
@@ -526,6 +555,12 @@ def build_page_view(pose):
                 fenn.button("dbg_sys:net_reconnect", label="Reconnect"),
                 fenn.button("dbg_sys:download_done", label="Download"),
             ], gap=4),
+            fenn.row([
+                fenn.button("dbg_ctx:meeting", label="Meeting"),
+                fenn.button("dbg_ctx:gaming0", label="Gaming"),
+                fenn.button("dbg_ctx:gaming2", label="Game Lag"),
+                fenn.button("dbg_ctx:clear", label="End Ctx"),
+            ], gap=4),
         ], padding=8, gap=6)
         body.extend([settings_card, debug_card])
 
@@ -566,6 +601,7 @@ def draw(force_page=False):
 def sensor_loop():
     media = MediaSessionReader()
     dl_watcher = DownloadsWatcher()
+    gaming_mon = GamingMonitor(game_exes=pet_data.get("game_processes"))
     read_cpu_and_battery()
     while not shared["stop"]:
         t0 = time.monotonic()
@@ -576,11 +612,18 @@ def sensor_loop():
             in_notch = is_cursor_in_notch()
             med = media.read()
             win = read_active_window()
+            meet = read_meeting_status(fg_exe=win["exe"], fg_title=win["title"])
+            gam = gaming_mon.poll(
+                fg_exe=win["exe"],
+                is_fullscreen=win["is_fullscreen"],
+                cpu_percent=cb["cpu_percent"],
+            )
             net = read_network_status()
             dl_file = dl_watcher.poll()
             app._inbox.put({
                 "type": "sensors",
                 "cpu_percent": cb["cpu_percent"],
+                "gpu_percent": gam["gpu_percent"],
                 "battery_percent": cb["battery_percent"],
                 "plugged_in": cb["plugged_in"],
                 "idle_seconds": idle_sec,
@@ -591,7 +634,10 @@ def sensor_loop():
                 "media_backend": med["backend"],
                 "window_title": win["title"],
                 "is_coding": win["is_coding"],
-                "is_meeting": win["is_meeting"],
+                "is_fullscreen": win["is_fullscreen"],
+                "is_meeting": meet["is_meeting"],
+                "is_gaming": gam["is_gaming"],
+                "gaming_stress": gam["gaming_stress"],
                 "net_connected": net["connected"],
                 "download_done": dl_file,
             })
@@ -603,6 +649,7 @@ def sensor_loop():
         step_s = 1.5 if runtime.get("in_notch") else 3.5
         time.sleep(max(0.4, step_s - elapsed))
     media.close()
+    gaming_mon.close()
 
 
 @app.on_message("sensors")
@@ -625,6 +672,8 @@ def on_sensors(msg):
 # Fenn interactions --------------------------------------------------------------
 
 def _pet_reaction():
+    if runtime["state"] == "meeting":
+        return
     pet_data["last_care_ts"] = time.time()
     pet_data["total_pets"] = int(pet_data.get("total_pets", 0)) + 1
     animator.behaviors.note_interaction()
@@ -773,6 +822,24 @@ def on_event(msg):
         rname = eid.split(":", 1)[1]
         dur = 15.0 if rname == "net_drop" else (5.2 if rname == "download_done" else 4.2)
         sys_reactions.trigger(rname, duration=dur)
+        _refresh_state()
+    elif eid.startswith("dbg_ctx:") and kind == "click":
+        cname = eid.split(":", 1)[1]
+        now_m = time.monotonic()
+        if cname == "meeting":
+            runtime["debug_ctx"] = "meeting"
+            runtime["debug_ctx_until"] = now_m + 12.0
+        elif cname == "gaming0":
+            runtime["debug_ctx"] = "gaming"
+            runtime["debug_gaming_stress"] = 0
+            runtime["debug_ctx_until"] = now_m + 12.0
+        elif cname == "gaming2":
+            runtime["debug_ctx"] = "gaming"
+            runtime["debug_gaming_stress"] = 2
+            runtime["debug_ctx_until"] = now_m + 12.0
+        else:
+            runtime["debug_ctx"] = None
+            runtime["debug_ctx_until"] = 0.0
         _refresh_state()
     elif eid == "act_mute" and kind == "click":
         pet_data["muted"] = not pet_data.get("muted", False)
