@@ -25,6 +25,7 @@ class YarnPlayController:
 
         self.pounce_rem = 0.0
         self.bat_cooldown_rem = 0.0
+        self.bats_remaining = 0
         self.play_seconds = 0.0
         self.tired_rem = 0.0
         self.last_session_ts = 0.0
@@ -65,6 +66,7 @@ class YarnPlayController:
             # Dock button toss: send toward the cat with a playful arc
             self.vx = -1.05 if self.bx >= 0.46 else 1.05
             self.vy = -1.10
+        self.bats_remaining = 2
         return True
 
     def is_moving(self):
@@ -126,9 +128,10 @@ class YarnPlayController:
                 self.vx = 0.0
                 self.vy = 0.0
 
-            # Cat pounces/bats ball when it rolls within paw reach
+            # Cat pounces/bats ball up to 2 times per flick so it naturally comes to rest
             if (
                 not tired
+                and self.bats_remaining > 0
                 and abs(self.bx - 0.44) <= 0.13
                 and self.by >= 0.52
                 and (abs(self.vx) > 0.10 or abs(self.vy) > 0.10)
@@ -140,6 +143,7 @@ class YarnPlayController:
                 self.squash = 0.65
                 self.pounce_rem = 0.28
                 self.bat_cooldown_rem = 1.0
+                self.bats_remaining -= 1
 
             # Track continuous play duration toward 60s fatigue
             if not tired:
