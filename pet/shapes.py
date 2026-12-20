@@ -136,10 +136,8 @@ def add_pear_body(shapes, bx, by, s, stage_scale, breath, curl):
     ], fill=WHITE))
 
 
-def add_paws(shapes, bx, bottom_y, s, curl):
+def add_paws(shapes, bx, bottom_y, s, curl, pose=None, hx=0.0, hy=0.0):
     """Tucked front paws + small rounded back paws at the bottom with thin separation."""
-    thin = _thin(s)
-
     # Back paws: small rounded ovals at the bottom outer edges
     for side in (-1, 1):
         bpx = bx + side * 4.9 * s
@@ -159,12 +157,11 @@ def add_paws(shapes, bx, bottom_y, s, curl):
     for side in (-1, 1):
         fx = bx + side * 2.0 * s
         shapes.append(fenn.circle(_r(fx), _r(paw_y), _r(pw), fill=WHITE))
-        # Thin outer-side vertical crease separating front paw from pear body
         shapes.append(fenn.line([
             [_r(fx + side * pw * 0.92), _r(top_y)],
             [_r(fx + side * pw * 0.92), _r(paw_y + pw * 0.3)],
         ], color=BLACK, width=sep_w))
-    # Tiny center vertical line separating the two tucked front paws
+
     shapes.append(fenn.line([
         [_r(bx), _r(top_y + 0.4 * s)],
         [_r(bx), _r(paw_y + pw * 0.85)],
@@ -265,6 +262,88 @@ def add_focus_beanie(shapes, hx, hy, hr, s):
     ], color=WHITE, width=_r(max(1.0, 1.3 * s))))
 
 
+def add_speech_bubble(shapes, bx, by, label_txt, s, alpha=1.0):
+    """Small white speech bubble with thin black outline."""
+    if alpha <= 0.03:
+        return
+    w_col = _white_alpha(alpha)
+    b_col = _black_alpha(alpha)
+    thin = _thin(s)
+    bw = max(8.2, len(label_txt) * 2.5 + 3.0) * s
+    bh = 5.8 * s
+    f_sz = max(7, int(round((6.6 if len(label_txt) > 2 else 7.5) * s)))
+    shapes.append(fenn.rect(_r(bx - bw * 0.5), _r(by - bh * 0.5), _r(bw), _r(bh), radius=_r(2.2 * s), fill=w_col, stroke=b_col, width=thin))
+    shapes.append(fenn.label(_r(bx), _r(by), label_txt, size=f_sz, color=b_col, anchor="center", bold=True))
+    return bw
+
+
+def add_fish_treat(shapes, fx, fy, s):
+    """Small pure-white fish treat with thin black outline & cut-out eye."""
+    thin = _thin(s)
+    shapes.append(fenn.polygon([
+        [_r(fx + 2.2 * s), _r(fy)],
+        [_r(fx + 4.4 * s), _r(fy - 1.6 * s)],
+        [_r(fx + 4.4 * s), _r(fy + 1.6 * s)],
+    ], fill=WHITE))
+    shapes.append(fenn.line([
+        [_r(fx + 2.2 * s), _r(fy)],
+        [_r(fx + 4.4 * s), _r(fy - 1.6 * s)],
+        [_r(fx + 4.4 * s), _r(fy + 1.6 * s)],
+        [_r(fx + 2.2 * s), _r(fy)],
+    ], color=BLACK, width=thin))
+    shapes.append(fenn.circle(_r(fx - 0.8 * s), _r(fy), _r(1.8 * s), fill=WHITE, stroke=BLACK, width=thin))
+    shapes.append(fenn.circle(_r(fx + 0.8 * s), _r(fy), _r(1.65 * s), fill=WHITE, stroke=BLACK, width=thin))
+    shapes.append(fenn.circle(_r(fx), _r(fy), _r(1.7 * s), fill=WHITE))
+    shapes.append(fenn.circle(_r(fx - 1.3 * s), _r(fy - 0.35 * s), _r(max(0.45, 0.55 * s)), fill=BLACK))
+
+
+def add_purr_lines(shapes, hx, hy, hr, s, phase, purr_intensity):
+    """Soft symmetrical thin white vibration lines beside head/shoulders while purring."""
+    if purr_intensity <= 0.05:
+        return
+    col = _white_alpha(purr_intensity * (0.75 + 0.25 * math.sin(phase * 18.0)))
+    lw = _r(max(0.65, 0.75 * s))
+    vib = math.sin(phase * 28.0) * 0.35 * s * purr_intensity
+    for side in (-1, 1):
+        shapes.append(fenn.arc(
+            _r(hx + side * (hr + 1.6 * s) + vib), _r(hy + 1.2 * s),
+            _r(4.2 * s),
+            45 if side == 1 else 235,
+            135 if side == 1 else 315,
+            color=col, width=lw,
+        ))
+
+
+def add_charging_plug(shapes, bx, bottom_y, s):
+    """Tiny pure-white power plug with thin black outline and cord."""
+    thin = _thin(s)
+    px = bx - 5.2 * s
+    py = bottom_y - 3.6 * s
+    shapes.append(fenn.line([
+        [_r(px), _r(py + 1.8 * s)],
+        [_r(px - 2.4 * s), _r(py + 3.6 * s)],
+        [_r(px - 4.8 * s), _r(bottom_y)],
+    ], color=WHITE, width=_r(max(0.8, 0.9 * s))))
+    shapes.append(fenn.line([[_r(px - 0.8 * s), _r(py - 1.8 * s)], [_r(px - 0.8 * s), _r(py - 3.2 * s)]], color=WHITE, width=thin))
+    shapes.append(fenn.line([[_r(px + 0.8 * s), _r(py - 1.8 * s)], [_r(px + 0.8 * s), _r(py - 3.2 * s)]], color=WHITE, width=thin))
+    shapes.append(fenn.rect(_r(px - 2.1 * s), _r(py - 1.8 * s), _r(4.2 * s), _r(3.6 * s), radius=_r(1.1 * s), fill=WHITE, stroke=BLACK, width=thin))
+
+
+def add_lightning_bolt(shapes, cx, cy, s, alpha=1.0):
+    """Glowing pure-white lightning bolt for charging start."""
+    col = _white_alpha(alpha)
+    shapes.append(fenn.polygon([
+        [_r(cx + 0.8 * s), _r(cy - 3.4 * s)],
+        [_r(cx - 1.8 * s), _r(cy + 0.3 * s)],
+        [_r(cx + 0.2 * s), _r(cy + 0.3 * s)],
+    ], fill=col))
+    shapes.append(fenn.polygon([
+        [_r(cx - 0.2 * s), _r(cy - 0.3 * s)],
+        [_r(cx + 1.8 * s), _r(cy - 0.3 * s)],
+        [_r(cx - 0.8 * s), _r(cy + 3.4 * s)],
+    ], fill=col))
+
+
 def add_yarn_ball(shapes, w, h, s, play):
     """Tiny pure-white yarn ball with thin black rotating strand lines & squash bounce."""
     if not play:
@@ -301,11 +380,27 @@ def add_face_cutouts(shapes, hx, hy, hr, s, pose):
     st = pose["state"]
     thin = _thin(s)
 
-    # Small oval eyes (not huge)
-    if st in ("love", "wake"):
+    # Eyes
+    if st in ("love", "wake", "battery_full", "hydrate"):
         for side in (-1, 1):
             ex = hx + side * sep + cur_x * 0.35
             shapes.append(fenn.arc(_r(ex), _r(eye_y + 0.6 * s), _r(1.65 * s), -65, 65, color=BLACK, width=_r(max(1.1, 1.35 * s))))
+    elif pose.get("purr_intensity", 0.0) > 0.45 or st == "charging":
+        for side in (-1, 1):
+            ex = hx + side * sep + cur_x * 0.25
+            shapes.append(fenn.arc(_r(ex), _r(eye_y + 0.35 * s), _r(1.65 * s), -58, 58, color=BLACK, width=_r(max(1.0, 1.3 * s))))
+    elif st == "meeting":
+        if eye_open <= 0.26:
+            for side in (-1, 1):
+                ex = hx + side * sep
+                shapes.append(fenn.line([[_r(ex - 1.5 * s), _r(eye_y)], [_r(ex + 1.5 * s), _r(eye_y)]], color=BLACK, width=_r(max(1.0, 1.25 * s))))
+        else:
+            er = 1.0 * s
+            for side in (-1, 1):
+                ex = hx + side * sep
+                shapes.append(fenn.circle(_r(ex), _r(eye_y + 0.22 * s), _r(max(0.55, er)), fill=BLACK))
+                shapes.append(fenn.circle(_r(ex), _r(eye_y - 0.52 * s), _r(er * 1.15), fill=WHITE))
+                shapes.append(fenn.arc(_r(ex), _r(eye_y + 0.1 * s), _r(1.55 * s), -60, 60, color=BLACK, width=_r(max(0.95, 1.15 * s))))
     elif eye_open <= 0.26:
         for side in (-1, 1):
             ex = hx + side * sep + cur_x * 0.5
@@ -341,7 +436,7 @@ def add_face_cutouts(shapes, hx, hy, hr, s, pose):
     mw = max(0.85, 1.0 * s)
     if (st == "hot" or pose.get("play_tired")) and pose["pant"] > 0.25:
         shapes.append(fenn.circle(_r(nx), _r(ny + 1.7 * s), _r(1.15 * s * (0.65 + 0.35 * pose["pant"])), fill=BLACK))
-    elif st == "eat":
+    elif st == "eat" and pose.get("eat_prog", 0.5) < 0.82:
         shapes.append(fenn.circle(_r(nx), _r(ny + 1.6 * s), _r(1.25 * s * (0.35 + 0.65 * pose["chomp"])), fill=BLACK))
     elif st == "night" and pose["yawn"] > 0.45:
         shapes.append(fenn.circle(_r(nx), _r(ny + 1.7 * s), _r(1.2 * s * pose["yawn"]), fill=BLACK))

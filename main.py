@@ -35,14 +35,20 @@ from sensors import (
     read_cpu_and_battery,
     read_cursor_side,
     read_idle_seconds,
+    read_meeting_active,
 )
 
 app = fenn.Plugin()
 STATE_FILE = os.path.join(app.data_dir, "state.json")
-FOCUS_SECONDS = 25 * 60
+FOCUS_OPTIONS = (15, 25, 50)
+HYDRATE_INTERVAL_SEC = 45 * 60.0
 MIN_DAILY_ACTIVE_FOR_STREAK = 10.0
 NAME_TAG_DURATION = 3.0
 NAME_TAG_FADE = 0.6
+PAGE_CANVAS_H = 96
+_IMAGE_EXTS = frozenset({
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif", ".svg", ".ico", ".tif", ".tiff",
+})
 
 
 def _today_iso():
@@ -76,6 +82,7 @@ def _fresh_stats(name="Mochi", muted=False, toggles=None):
         "play_sessions": 0,
         "last_seen": today,
         "last_care_ts": time.time(),
+        "focus_minutes": 25,
         "muted": muted,
         "toggles": dict(toggles or DEFAULT_REACTION_TOGGLES),
     }
@@ -92,7 +99,8 @@ def load_pet_state():
                 "name", "birth_date", "xp", "total_focus_minutes",
                 "today_date", "today_active_minutes", "last_qualified_date",
                 "current_streak", "longest_streak", "total_pets",
-                "treats_fed", "play_sessions", "last_seen", "last_care_ts", "muted",
+                "treats_fed", "play_sessions", "last_seen", "last_care_ts",
+                "focus_minutes", "muted",
             ):
                 if key in raw and raw[key] is not None:
                     base[key] = raw[key]
@@ -178,6 +186,7 @@ animator = PetAnimator()
 _SHORT_MOOD = {
     "Chill": "Chill",
     "Sleeping": "Sleep",
+    "In Call": "Call",
     "Perky": "Perky",
     "Vibing": "Vibe",
     "Overheating": "Hot!",
@@ -187,11 +196,15 @@ _SHORT_MOOD = {
     "Late Night": "Night",
     "Snack Time": "Yum",
     "Misses You": "Miss",
+    "Charging": "Chrg",
+    "Charged": "Full",
+    "Hydrate": "Sip",
 }
 
 _MOOD_ICON = {
     "Chill": "cat",
     "Sleeping": "moon",
+    "In Call": "phone",
     "Perky": "sparkle",
     "Vibing": "music-note",
     "Overheating": "flame",
@@ -201,6 +214,9 @@ _MOOD_ICON = {
     "Late Night": "moon",
     "Snack Time": "cookie",
     "Misses You": "eye",
+    "Charging": "lightning",
+    "Charged": "battery-full",
+    "Hydrate": "drop",
 }
 
 runtime = {
@@ -214,14 +230,23 @@ runtime = {
     "prev_state": "idle",
     "focus_active": False,
     "focus_ends_at": 0.0,
+    "focus_total_sec": 25 * 60.0,
     "active_xp_bucket": 0.0,
+    "continuous_active_sec": 0.0,
     "last_habit_ts": time.monotonic(),
     "last_save_ts": time.monotonic(),
     "last_play_ts": 0.0,
+    "last_cat_click_ts": 0.0,
     "in_notch": False,
     "name_tag_until": 0.0,
     "last_hover_poll": 0.0,
     "name_draft": None,
+    "copied_until": 0.0,
+    "last_badge": None,
+    "prev_plugged": None,
+    "prev_bat_pct": None,
+    "feed_window_start": 0.0,
+    "feed_count": 0,
     "sensors": {
         "cpu_percent": 0.0,
         "battery_percent": None,
@@ -231,9 +256,11 @@ runtime = {
         "in_notch": False,
         "media_playing": False,
         "media_title": "",
+        "media_artist": "",
         "media_backend": "none",
         "window_title": "",
         "is_coding": False,
+        "is_meeting": False,
     },
 }
 
@@ -262,7 +289,34 @@ def _record_play_session():
         runtime["last_play_ts"] = now
 
 
+def _sync_pill_badge():
+    """Mirrors Focus countdown onto Fenn's collapsed pill cleanly (no flicker)."""
+    if runtime["focus_active"]:
+        rem = max(0.0, runtime["focus_ends_at"] - time.time())
+        tot = max(60.0, float(runtime.get("focus_total_sec", 25 * 60.0)))
+        frac = round(max(0.0, min(1.0, 1.0 - rem / tot)), 2)
+        rem_m = max(1, int((rem + 59.0) // 60.0))
+        lbl = f"{rem_m}m"
+        cur = (frac, lbl)
+        if cur != runtime["last_badge"]:
+            runtime["last_badge"] = cur
+            app.badge_ring(frac, lbl)
+    elif runtime["last_badge"] is not None:
+        runtime["last_badge"] = None
+        app.clear_badge()
+
+
 def _refresh_state():
+    bat = runtime["sensors"].get("battery_percent")
+    plugged = bool(runtime["sensors"].get("plugged_in", True))
+    if bat is not None and pet_data["toggles"].get("charging", True):
+        if runtime["prev_plugged"] is False and plugged:
+            fsm.trigger("charging", duration=4.4)
+        elif runtime["prev_bat_pct"] is not None and plugged and runtime["prev_bat_pct"] < 99 and bat >= 99:
+            fsm.trigger("battery_full", duration=4.0)
+        runtime["prev_plugged"] = plugged
+        runtime["prev_bat_pct"] = bat
+
     new_state = fsm.evaluate(
         runtime["sensors"],
         pet_data["toggles"],
@@ -276,6 +330,7 @@ def _refresh_state():
     runtime["state"] = new_state
     sync_derived_fields(pet_data, state=new_state)
     animator.set_state(new_state, cursor_side=runtime["sensors"].get("cursor_side", 0))
+    _sync_pill_badge()
 
 
 def _update_growth(dt_sec):
@@ -285,7 +340,11 @@ def _update_growth(dt_sec):
     if runtime["focus_active"] and time.time() >= runtime["focus_ends_at"]:
         runtime["focus_active"] = False
         pet_data["xp"] = int(pet_data.get("xp", 0)) + 25
-        fsm.trigger("wake", duration=4.0)
+        runtime["continuous_active_sec"] = 0.0
+        if pet_data["toggles"].get("hydrate", True):
+            fsm.trigger("hydrate", duration=5.5)
+        else:
+            fsm.trigger("wake", duration=4.0)
 
     idle_sec = float(runtime["sensors"].get("idle_seconds", 0.0))
     if idle_sec < 120.0 and dt_capped > 0.0:
@@ -293,12 +352,21 @@ def _update_growth(dt_sec):
         pet_data["total_focus_minutes"] = float(pet_data.get("total_focus_minutes", 0.0)) + mins
         pet_data["today_active_minutes"] = float(pet_data.get("today_active_minutes", 0.0)) + mins
 
+        if not runtime["sensors"].get("is_meeting") and pet_data["toggles"].get("hydrate", True):
+            runtime["continuous_active_sec"] += dt_capped
+            if runtime["continuous_active_sec"] >= HYDRATE_INTERVAL_SEC:
+                runtime["continuous_active_sec"] = 0.0
+                pet_data["xp"] = int(pet_data.get("xp", 0)) + 5
+                fsm.trigger("hydrate", duration=6.0)
+
         rate = 2.0 if runtime["focus_active"] else 0.5
         runtime["active_xp_bucket"] += mins * rate
         if runtime["active_xp_bucket"] >= 1.0:
             gained = int(runtime["active_xp_bucket"])
             runtime["active_xp_bucket"] -= gained
             pet_data["xp"] = int(pet_data.get("xp", 0)) + gained
+    elif idle_sec >= 120.0:
+        runtime["continuous_active_sec"] = 0.0
 
     roll_day_and_streaks(pet_data)
     sync_derived_fields(pet_data, state=runtime["state"])
@@ -316,7 +384,7 @@ def _tile_canvas_size():
     if sz == "small":
         return w, h, True
     if sz == "large":
-        return w, max(32, h - 28), False
+        return w, max(32, h - 36), False
     return max(48, w - 34), h, False
 
 
@@ -385,34 +453,59 @@ def build_page_view(pose):
     best_streak = int(pet_data.get("longest_streak", 0))
     birth_date = pet_data.get("birth_date", _today_iso())
 
+    focus_mins_cfg = int(pet_data.get("focus_minutes", 25))
+    if focus_mins_cfg not in FOCUS_OPTIONS:
+        focus_mins_cfg = 25
+
     can_w = max(240, int(runtime["page_w"]) - 52)
     cat_can = render_pet_canvas(
-        can_w, 108, stage, pose, compact=False,
+        can_w, PAGE_CANVAS_H, stage, pose, compact=False,
         muted=pet_data["muted"], canvas_id="page_pet",
-        tooltip=f"Click {name} to pet, click the yarn ball to flick it, or drop a file to feed!",
+        tooltip=f"Click {name} to pet (double-click to purr), flick yarn ball, or drop a file!",
     )
 
     if runtime["focus_active"]:
         rem_m = max(1, int((runtime["focus_ends_at"] - time.time()) // 60) + 1)
-        focus_label = f"Focus {rem_m}m"
+        focus_label = f"{rem_m}m"
     else:
-        focus_label = "Focus 25m"
+        focus_label = f"{focus_mins_cfg}m"
 
-    yarn_moving = bool(pose.get("play", {}).get("actively_playing"))
-    hero_card = fenn.card([
+    # Live PC Pulse + Now-Playing line
+    sdata = runtime["sensors"]
+    cpu_pct = int(round(float(sdata.get("cpu_percent", 0.0))))
+    bat = sdata.get("battery_percent")
+    plugged = bool(sdata.get("plugged_in", True))
+    pwr_str = f"Bat {bat}%" + (" ⚡" if plugged else "") if bat is not None else "AC"
+    ctx_tag = "In Call" if runtime["state"] == "meeting" else ("Coding" if sdata.get("is_coding") else "")
+    pulse_str = f"CPU {cpu_pct}% · {pwr_str}" + (f" · {ctx_tag}" if ctx_tag else "")
+
+    hero_children = [
         fenn.row([
             fenn.text(name, size="title", color="white", bold=True),
             fenn.text(f"· {stage.title()}", size="small", color="dim"),
             fenn.spacer(),
+            fenn.text(pulse_str, size="small", color="faint", mono=True),
             fenn.icon(m_icon, size=13, color="white"),
             fenn.text(mood, size="small", color="white"),
-            fenn.text(f"· {cur_streak}d", size="small", color="dim", mono=True),
         ], gap=4, align="center"),
+    ]
+    if sdata.get("media_playing") and sdata.get("media_title"):
+        m_title = str(sdata.get("media_title", ""))
+        m_artist = str(sdata.get("media_artist", ""))
+        track = f"{m_title} — {m_artist}" if m_artist else m_title
+        hero_children.append(fenn.row([
+            fenn.icon("music-note", size=11, color="dim"),
+            fenn.text(track[:46], size="small", color="dim"),
+        ], gap=4, align="center"))
+
+    yarn_moving = bool(pose.get("play", {}).get("actively_playing"))
+    hero_children.extend([
         cat_can,
         fenn.row([
             fenn.button("act_pet", label="Pet", icon="heart"),
+            fenn.button("act_purr", label="Purr", icon="cat", primary=animator.purring),
             fenn.button("act_yarn", label="Yarn", icon="basketball", primary=yarn_moving),
-            fenn.button("act_focus", label=focus_label, icon="timer", primary=runtime["focus_active"]),
+            fenn.button("act_focus", label=focus_label, icon="timer", primary=runtime["focus_active"], tooltip=f"Toggle {focus_mins_cfg}m Focus timer (mirrors ring in collapsed pill)"),
             fenn.button(
                 "act_mute",
                 label="Muted" if pet_data["muted"] else "Bubbles",
@@ -420,8 +513,9 @@ def build_page_view(pose):
             ),
             fenn.spacer(),
             fenn.chips("page_tab", ["Stats", "Settings"], selected=runtime["page_tab"]),
-        ], gap=5, align="center"),
-    ], padding=9, gap=5)
+        ], gap=4, align="center"),
+    ])
+    hero_card = fenn.card(hero_children, padding=8, gap=4)
 
     body = [hero_card]
 
@@ -455,6 +549,7 @@ def build_page_view(pose):
                 fenn.button("act_reset_confirm", label="Confirm Reset", icon="trash"),
             ], gap=5, align="center")
         else:
+            copied_now = time.monotonic() < runtime.get("copied_until", 0.0)
             care_footer = fenn.row([
                 fenn.icon("heart", size=12, color="dim"),
                 fenn.text(f"{int(pet_data.get('total_pets', 0))}", size="small", color="white", mono=True),
@@ -466,7 +561,8 @@ def build_page_view(pose):
                 fenn.text(f"{int(pet_data.get('play_sessions', 0))}", size="small", color="white", mono=True),
                 fenn.text("play", size="small", color="faint"),
                 fenn.spacer(),
-                fenn.button("act_reset_arm", label="Reset stats", icon="arrow-counter-clockwise"),
+                fenn.button("act_copy", label="Copied!" if copied_now else "Share", icon="copy"),
+                fenn.button("act_reset_arm", label="Reset", icon="arrow-counter-clockwise"),
             ], gap=4, align="center")
 
         progress_card = fenn.card([
@@ -492,6 +588,9 @@ def build_page_view(pose):
         toggles = pet_data["toggles"]
         toggle_items = [
             ("sleep", "Sleep (idle 5m)"),
+            ("meeting", "Quiet Call / Mic mode"),
+            ("hydrate", "Hydrate / Break nudge"),
+            ("charging", "Plug-in / Full battery"),
             ("dance", "Dance (music)"),
             ("hot", "Hot (CPU >= 85%)"),
             ("focus", "Focus (timer)"),
@@ -502,14 +601,16 @@ def build_page_view(pose):
         ]
         on_cnt = sum(1 for k, _ in toggle_items if toggles.get(k, True))
         input_name = name if runtime["name_draft"] is None else runtime["name_draft"]
+        focus_idx = FOCUS_OPTIONS.index(focus_mins_cfg) if focus_mins_cfg in FOCUS_OPTIONS else 1
         identity_card = fenn.card([
             fenn.row([
                 fenn.text("Pet Name", color="white", bold=True),
-                fenn.text_input("pet_name", value=input_name, hint="Pet name...", width=170, live=True),
+                fenn.text_input("pet_name", value=input_name, hint="Pet name...", width=155, live=True),
                 fenn.spacer(),
-                fenn.text("Drop a file on window to feed", size="small", color="faint"),
-            ], gap=8, align="center"),
-        ], padding=9, gap=4)
+                fenn.text("Focus", size="small", color="dim"),
+                fenn.chips("focus_dur", ["15m", "25m", "50m"], selected=focus_idx),
+            ], gap=6, align="center"),
+        ], padding=8, gap=4)
         reactions_card = fenn.card([
             fenn.row([
                 fenn.text("Reactions & Sensors", size="small", color="white", bold=True),
@@ -520,8 +621,8 @@ def build_page_view(pose):
             fenn.grid(2, [
                 fenn.toggle(f"tog:{k}", toggles.get(k, True), label=lbl)
                 for k, lbl in toggle_items
-            ], gap=5),
-        ], padding=9, gap=6)
+            ], gap=4),
+        ], padding=8, gap=5)
         body.extend([identity_card, reactions_card])
 
     actions = [
@@ -562,6 +663,7 @@ def sensor_loop():
             in_notch = is_cursor_in_notch()
             med = media.read()
             win = read_active_window()
+            is_meet = read_meeting_active(fg_exe=win["exe"], fg_title=win["title"])
             app._inbox.put({
                 "type": "sensors",
                 "cpu_percent": cb["cpu_percent"],
@@ -572,9 +674,11 @@ def sensor_loop():
                 "in_notch": in_notch,
                 "media_playing": med["playing"],
                 "media_title": med["title"],
+                "media_artist": med.get("artist", ""),
                 "media_backend": med["backend"],
                 "window_title": win["title"],
                 "is_coding": win["is_coding"],
+                "is_meeting": is_meet,
             })
         except Exception as exc:
             app.log(f"Sensor poll error: {exc}", "warn")
@@ -605,7 +709,19 @@ def on_sensors(msg):
 
 # Fenn interactions --------------------------------------------------------------
 
-def _pet_reaction():
+def _pet_reaction(allow_double_purr=False):
+    if runtime["state"] == "meeting":
+        return
+    now_m = time.monotonic()
+    if allow_double_purr and (now_m - runtime.get("last_cat_click_ts", 0.0)) <= 0.65:
+        runtime["last_cat_click_ts"] = 0.0
+        animator.purring = not animator.purring
+        pet_data["last_care_ts"] = time.time()
+        _refresh_state()
+        save_pet_state(pet_data)
+        draw(force_page=app.page_open)
+        return
+    runtime["last_cat_click_ts"] = now_m
     pet_data["last_care_ts"] = time.time()
     pet_data["total_pets"] = int(pet_data.get("total_pets", 0)) + 1
     fsm.trigger("love", duration=3.0)
@@ -615,6 +731,8 @@ def _pet_reaction():
 
 
 def _flick_yarn(nx=None, ny=None):
+    if runtime["state"] == "meeting":
+        return
     if animator.play.flick(nx, ny):
         pet_data["last_care_ts"] = time.time()
         if animator.play.should_count_session():
@@ -653,22 +771,29 @@ def on_event(msg):
             if not compact and animator.play.hit_test(nx, ny):
                 _flick_yarn(nx, ny)
                 return
-        _pet_reaction()
+        _pet_reaction(allow_double_purr=True)
         return
 
     if eid == "page_pet" and kind == "click":
         can_w = max(240, int(runtime["page_w"]) - 52)
         if isinstance(val, dict) and can_w > 0:
             nx = float(val.get("x", 0.0)) / can_w
-            ny = float(val.get("y", 0.0)) / 108.0
+            ny = float(val.get("y", 0.0)) / float(PAGE_CANVAS_H)
             if animator.play.hit_test(nx, ny):
                 _flick_yarn(nx, ny)
                 return
-        _pet_reaction()
+        _pet_reaction(allow_double_purr=True)
         return
 
     if eid == "act_pet" and kind == "click":
         _pet_reaction()
+        return
+    if eid == "act_purr" and kind == "click":
+        animator.purring = not animator.purring
+        pet_data["last_care_ts"] = time.time()
+        _refresh_state()
+        save_pet_state(pet_data)
+        draw(force_page=app.page_open)
         return
     if eid == "act_yarn" and kind == "click":
         _flick_yarn()
@@ -694,10 +819,28 @@ def on_event(msg):
     elif eid == "act_focus" and kind == "click":
         runtime["focus_active"] = not runtime["focus_active"]
         if runtime["focus_active"]:
-            runtime["focus_ends_at"] = time.time() + FOCUS_SECONDS
+            mins_cfg = int(pet_data.get("focus_minutes", 25))
+            if mins_cfg not in FOCUS_OPTIONS:
+                mins_cfg = 25
+            dur_s = mins_cfg * 60.0
+            runtime["focus_total_sec"] = dur_s
+            runtime["focus_ends_at"] = time.time() + dur_s
             _record_play_session()
         _refresh_state()
         save_pet_state(pet_data)
+    elif eid == "focus_dur" and kind == "change" and isinstance(val, dict):
+        idx = int(val.get("index", 1))
+        if 0 <= idx < len(FOCUS_OPTIONS):
+            pet_data["focus_minutes"] = FOCUS_OPTIONS[idx]
+            save_pet_state(pet_data)
+    elif eid == "act_copy" and kind == "click":
+        nm = pet_data.get("name") or "Mochi"
+        stg = str(pet_data.get("stage", "kitten")).title()
+        fh = float(pet_data.get("total_focus_minutes", 0.0)) / 60.0
+        cs = int(pet_data.get("current_streak", 0))
+        xp_v = int(pet_data.get("xp", 0))
+        fenn.emit({"type": "copy", "text": f"{nm} ({stg}) · {fh:.1f}h active focus · {cs}d streak · {xp_v} XP"})
+        runtime["copied_until"] = time.monotonic() + 2.0
     elif eid == "act_mute" and kind == "click":
         pet_data["muted"] = not pet_data.get("muted", False)
         save_pet_state(pet_data)
@@ -709,11 +852,14 @@ def on_event(msg):
         keep_name = pet_data.get("name") or "Mochi"
         keep_muted = bool(pet_data.get("muted", False))
         keep_toggles = dict(pet_data.get("toggles", DEFAULT_REACTION_TOGGLES))
+        keep_focus_m = int(pet_data.get("focus_minutes", 25))
         pet_data.clear()
         pet_data.update(_fresh_stats(name=keep_name, muted=keep_muted, toggles=keep_toggles))
+        pet_data["focus_minutes"] = keep_focus_m
         runtime["focus_active"] = False
         runtime["reset_armed"] = False
         runtime["active_xp_bucket"] = 0.0
+        runtime["continuous_active_sec"] = 0.0
         runtime["last_habit_ts"] = time.monotonic()
         _refresh_state()
         save_pet_state(pet_data)
@@ -747,11 +893,24 @@ def on_tile_click(_):
 
 @app.on_message("files")
 def on_files(msg):
-    # Do not read, move, or delete dropped files; only trigger the eat animation.
-    if msg.get("paths") and pet_data["toggles"].get("eat", True):
+    # Do not read, move, or delete dropped files; check extension only.
+    paths = msg.get("paths") or []
+    if paths and pet_data["toggles"].get("eat", True) and runtime["state"] != "meeting":
+        now_m = time.monotonic()
+        if runtime["feed_window_start"] == 0.0 or (now_m - runtime["feed_window_start"]) >= 180.0:
+            runtime["feed_window_start"] = now_m
+            runtime["feed_count"] = 0
+        if runtime["feed_count"] >= 5:
+            return
+        runtime["feed_count"] += 1
+        is_fish = any(os.path.splitext(str(p or ""))[1].lower() in _IMAGE_EXTS for p in paths)
+        kind = "fish" if is_fish else "plain"
+        dur = 4.0 if is_fish else 3.5
         pet_data["last_care_ts"] = time.time()
         pet_data["treats_fed"] = int(pet_data.get("treats_fed", 0)) + 1
-        fsm.trigger("eat", duration=3.5)
+        pet_data["xp"] = int(pet_data.get("xp", 0)) + (5 if is_fish else 2)
+        animator.trigger_eat(kind=kind, duration=dur)
+        fsm.trigger("eat", duration=dur)
         _refresh_state()
         save_pet_state(pet_data)
         draw(force_page=app.page_open)
@@ -812,6 +971,8 @@ def anim_tick():
         # Run 30fps while name tag is fading or high-motion state active
         interval = 0.033 if (0.0 < _name_tag_alpha() < 1.0) else animator.recommended_interval()
         app._timers[0][1] = interval
+    if runtime["focus_active"]:
+        _sync_pill_badge()
     draw()
 
 

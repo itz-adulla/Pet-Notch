@@ -3,18 +3,25 @@
 import math
 import fenn
 from pet.shapes import (
+    BLACK,
     WHITE,
     _r,
+    _thin,
     _white_alpha,
+    add_charging_plug,
     add_curled_tail,
     add_face_cutouts,
+    add_fish_treat,
     add_focus_beanie,
     add_head_and_ears,
+    add_lightning_bolt,
     add_music_note,
     add_name_tag,
     add_paws,
     add_pear_body,
+    add_purr_lines,
     add_santa_cap,
+    add_speech_bubble,
     add_sweat_drop,
     add_vector_heart,
     add_yarn_ball,
@@ -89,11 +96,31 @@ def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted):
         shapes.append(fenn.rect(_r(bx_i + 7.7 * s), _r(by_i + 1.2 * s), _r(1.2 * s), _r(2.0 * s), radius=_r(0.5 * s), fill=WHITE))
         shapes.append(fenn.rect(_r(bx_i + 1.3 * s), _r(by_i + 1.2 * s), _r(2.0 * s), _r(2.0 * s), radius=_r(0.6 * s), fill=WHITE))
 
+    elif st == "charging":
+        glow = 0.6 + 0.4 * abs(math.sin(phase * 5.0))
+        add_lightning_bolt(shapes, hx + hr + 4.5 * s, hy - 3.5 * s, s, alpha=glow)
+
+    elif st == "battery_full":
+        add_vector_heart(shapes, hx + hr + 4.5 * s, hy - hr * 0.5, 3.8 * s)
+
+    elif st == "hydrate":
+        bw = max(8.2, 3 * 2.5 + 3.0) * s
+        add_speech_bubble(shapes, hx + hr + bw * 0.5 + 2.8 * s, hy - 5.2 * s, "sip", s)
+
+    elif st == "meeting":
+        age = float(pose.get("state_age", 9.9))
+        if age < 2.8:
+            alpha = 1.0 if age < 2.1 else max(0.0, (2.8 - age) / 0.7)
+            bw = max(8.2, 5 * 2.5 + 3.0) * s
+            add_speech_bubble(shapes, hx + hr + bw * 0.5 + 2.8 * s, hy - 5.2 * s, "quiet", s, alpha=alpha)
+
     elif st == "eat":
         for i in range(3):
             dx = (6.0 + i * 2.5) * s
             dy = ((phase * 8.0 + i) % 3.5) * s
             shapes.append(fenn.circle(_r(hx + dx), _r(hy + 2.0 * s + dy), _r(1.0 * s), fill=WHITE))
+        if pose.get("eat_kind") == "fish" and pose.get("eat_prog", 0.0) >= 0.72:
+            add_vector_heart(shapes, hx + hr + 4.0 * s, hy - hr * 0.4, 3.8 * s)
 
     elif st == "wake":
         ex_x = hx + hr + 4.5 * s
@@ -176,8 +203,8 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     # 2. Solid white pear-shaped body (no belly cut-outs)
     add_pear_body(shapes, bx, by, s, body_mult, pose["breath"], curl)
 
-    # 3. Back paws (bottom ovals) & tucked front paws
-    add_paws(shapes, bx, bottom_y, s, curl)
+    # 3. Back paws (bottom ovals) & tucked front paws (with meeting shhh gesture)
+    add_paws(shapes, bx, bottom_y, s, curl, pose=pose, hx=hx, hy=hy)
 
     # 4. Wide round head + clean pointed triangular ears
     add_head_and_ears(shapes, hx, hy, hr, s, pose["ear_droop"], pose["ear_twitch"], pose["ear_twitch_side"])
@@ -188,7 +215,17 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     # 6. Single optional headpiece (white santa cap on sleep; beanie on focus)
     _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=equipped_hat)
 
-    # 7. White yarn ball (interactive 2D physics)
+    # 7. Purr lines, charging plug, fish/plain treat & interactive yarn ball
+    add_purr_lines(shapes, hx, hy, hr, s, pose["phase"], pose.get("purr_intensity", 0.0))
+    if pose.get("state") == "charging":
+        add_charging_plug(shapes, bx, bottom_y, s)
+    if pose.get("state") == "eat" and pose.get("eat_prog", 0.0) < 0.35:
+        tx = min(w - 6.0 * s, bx + 11.2 * s)
+        ty = bottom_y - 1.4 * s
+        if pose.get("eat_kind") == "fish":
+            add_fish_treat(shapes, tx, ty, s)
+        else:
+            shapes.append(fenn.circle(_r(tx), _r(ty), _r(1.7 * s), fill=WHITE, stroke=BLACK, width=_thin(s)))
     add_yarn_ball(shapes, w, h, s, pose.get("play"))
 
     # 8. Floating mood overlays

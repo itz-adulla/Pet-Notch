@@ -6,6 +6,7 @@ import time
 ALL_STATES = (
     "idle",
     "sleep",
+    "meeting",
     "wake",
     "dance",
     "hot",
@@ -15,6 +16,9 @@ ALL_STATES = (
     "night",
     "eat",
     "sad",
+    "charging",
+    "battery_full",
+    "hydrate",
 )
 
 STAGE_THRESHOLDS = (
@@ -25,6 +29,9 @@ STAGE_THRESHOLDS = (
 
 DEFAULT_REACTION_TOGGLES = {
     "sleep": True,
+    "meeting": True,
+    "charging": True,
+    "hydrate": True,
     "dance": True,
     "hot": True,
     "focus": True,
@@ -38,6 +45,7 @@ DEFAULT_REACTION_TOGGLES = {
 MOOD_LABELS = {
     "idle": "Chill",
     "sleep": "Sleeping",
+    "meeting": "In Call",
     "wake": "Perky",
     "dance": "Vibing",
     "hot": "Overheating",
@@ -47,6 +55,9 @@ MOOD_LABELS = {
     "night": "Late Night",
     "eat": "Snack Time",
     "sad": "Misses You",
+    "charging": "Charging",
+    "battery_full": "Charged",
+    "hydrate": "Hydrate",
 }
 
 
@@ -88,20 +99,9 @@ class PetStateMachine:
 
     def evaluate(self, sensors_data, toggles, focus_active=False, ignored_days=0.0):
         now = time.monotonic()
-
-        if self.transient_state and now < self.transient_until:
-            return self.transient_state
-        self.transient_state = None
-
         idle_sec = float(sensors_data.get("idle_seconds", 0.0))
-        cpu = float(sensors_data.get("cpu_percent", 0.0))
-        bat = sensors_data.get("battery_percent")
-        plugged = bool(sensors_data.get("plugged_in", True))
-        media_playing = bool(sensors_data.get("media_playing", False))
-        is_coding = bool(sensors_data.get("is_coding", False))
-        hour = dt.datetime.now().hour
 
-        # 1. Idle 5+ minutes -> sleep; returning from sleep -> wake
+        # 1. Highest priority: sleep (idle 5+ minutes); returning wakes gently
         if toggles.get("sleep", True):
             if idle_sec >= 300.0:
                 self.was_sleeping = True
@@ -111,11 +111,31 @@ class PetStateMachine:
                 self.trigger("wake", duration=3.5)
                 return "wake"
 
-        # 2. Music / media playing -> dance
+        # 2. Active call / mic usage -> calm quiet sitting pose
+        if toggles.get("meeting", True) and sensors_data.get("is_meeting"):
+            return "meeting"
+
+        # 3. Transient reactions (love, eat, wake, charging, battery_full, hydrate)
+        if self.transient_state and now < self.transient_until:
+            return self.transient_state
+        self.transient_state = None
+
+        cpu = float(sensors_data.get("cpu_percent", 0.0))
+        bat = sensors_data.get("battery_percent")
+        plugged = bool(sensors_data.get("plugged_in", True))
+        media_playing = bool(sensors_data.get("media_playing", False))
+        is_coding = bool(sensors_data.get("is_coding", False))
+        hour = dt.datetime.now().hour
+
+        # 4. Low battery (< 20% and unplugged) -> tired
+        if toggles.get("tired", True) and bat is not None and not plugged and bat < 20:
+            return "tired"
+
+        # 5. Music / media playing -> dance
         if toggles.get("dance", True) and media_playing:
             return "dance"
 
-        # 3. CPU sustained > 85% -> hot
+        # 6. CPU sustained >= 85% -> hot
         if toggles.get("hot", True) and cpu >= 85.0:
             if self.hot_since == 0.0:
                 self.hot_since = now
@@ -124,20 +144,16 @@ class PetStateMachine:
         else:
             self.hot_since = 0.0
 
-        # 4. Focus session running (manual timer or optional IDE window)
+        # 7. Focus session running (manual timer or optional IDE window)
         if toggles.get("focus", True):
             if focus_active or (toggles.get("window_focus", True) and is_coding):
                 return "focus"
 
-        # 5. Low battery (< 20% and unplugged) -> tired
-        if toggles.get("tired", True) and bat is not None and not plugged and bat < 20:
-            return "tired"
-
-        # 6. Late night (1am - 5am) -> night
+        # 8. Late night (1am - 5am) -> night
         if toggles.get("night", True) and 1 <= hour < 5:
             return "night"
 
-        # 7. Gentle sleepy/sad mood if ignored for multiple days (never dies)
+        # 9. Gentle sleepy/sad mood if ignored for multiple days (never dies)
         if ignored_days >= 3.0:
             return "sad"
 
