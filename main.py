@@ -175,6 +175,34 @@ if roll_day_and_streaks(pet_data):
 fsm = PetStateMachine()
 animator = PetAnimator()
 
+_SHORT_MOOD = {
+    "Chill": "Chill",
+    "Sleeping": "Sleep",
+    "Perky": "Perky",
+    "Vibing": "Vibe",
+    "Overheating": "Hot!",
+    "Focused": "Focus",
+    "Affectionate": "Love",
+    "Low Battery": "Low",
+    "Late Night": "Night",
+    "Snack Time": "Yum",
+    "Misses You": "Miss",
+}
+
+_MOOD_ICON = {
+    "Chill": "cat",
+    "Sleeping": "moon",
+    "Perky": "sparkle",
+    "Vibing": "music-note",
+    "Overheating": "flame",
+    "Focused": "laptop",
+    "Affectionate": "heart",
+    "Low Battery": "battery-low",
+    "Late Night": "moon",
+    "Snack Time": "cookie",
+    "Misses You": "eye",
+}
+
 runtime = {
     "tile_size": "wide",
     "tile_w": 104,
@@ -192,6 +220,8 @@ runtime = {
     "last_play_ts": 0.0,
     "in_notch": False,
     "name_tag_until": 0.0,
+    "last_hover_poll": 0.0,
+    "name_draft": None,
     "sensors": {
         "cpu_percent": 0.0,
         "battery_percent": None,
@@ -313,20 +343,26 @@ def build_tile_view(pose):
         return cat_can
 
     if sz == "large":
+        xp = int(pet_data.get("xp", 0))
+        floor_xp, next_xp = xp_for_next_stage(xp)
+        xp_frac = 1.0 if next_xp == floor_xp else max(0.0, min(1.0, (xp - floor_xp) / (next_xp - floor_xp)))
         return fenn.column([
             cat_can,
+            fenn.progress(xp_frac, color="white"),
             fenn.row([
                 fenn.text(name, size="small", color="white", bold=True),
+                fenn.text(f"· {stage.title()}", size="small", color="faint"),
                 fenn.spacer(),
                 fenn.button("open_stats", icon="chart-bar", tooltip="View Stats & Settings"),
-            ], align="center"),
+            ], gap=3, align="center"),
         ], gap=2)
 
     # Default wide tile (104 x 36 points), strictly monochrome black & white
+    short_m = _SHORT_MOOD.get(mood, mood[:5])
     return fenn.row([
         cat_can,
         fenn.column([
-            fenn.text(mood[:8], size="small", color="dim"),
+            fenn.text(short_m, size="small", color="dim"),
             fenn.button("open_stats", icon="chart-bar", tooltip="Stats & Settings"),
         ], gap=1, align="center", justify="center"),
     ], gap=4, align="center")
@@ -339,99 +375,116 @@ def build_page_view(pose):
     xp_frac = 1.0 if next_xp == floor_xp else max(0.0, min(1.0, (xp - floor_xp) / (next_xp - floor_xp)))
     name = pet_data.get("name") or "Mochi"
     mood = pet_data["current_mood"]
+    m_icon = _MOOD_ICON.get(mood, "cat")
     age_days = int(pet_data.get("age_days", 0))
     focus_mins = float(pet_data.get("total_focus_minutes", 0.0))
     focus_hours = focus_mins / 60.0
     today_m = float(pet_data.get("today_active_minutes", 0.0))
+    today_frac = min(1.0, today_m / MIN_DAILY_ACTIVE_FOR_STREAK)
     cur_streak = int(pet_data.get("current_streak", 0))
     best_streak = int(pet_data.get("longest_streak", 0))
+    birth_date = pet_data.get("birth_date", _today_iso())
 
-    can_w = max(240, int(runtime["page_w"]) - 32)
+    can_w = max(240, int(runtime["page_w"]) - 52)
     cat_can = render_pet_canvas(
-        can_w, 120, stage, pose, compact=False,
+        can_w, 108, stage, pose, compact=False,
         muted=pet_data["muted"], canvas_id="page_pet",
         tooltip=f"Click to pet {name}, or drop any file here to feed a treat!",
     )
 
     if runtime["focus_active"]:
         rem_m = max(1, int((runtime["focus_ends_at"] - time.time()) // 60) + 1)
-        focus_label = f"Stop Focus ({rem_m}m)"
+        focus_label = f"Focus {rem_m}m"
     else:
         focus_label = "Focus 25m"
 
-    controls = fenn.row([
-        fenn.button("act_pet", label="Pet", icon="heart"),
-        fenn.button("act_focus", label=focus_label, icon="timer"),
-        fenn.button(
-            "act_mute",
-            label="Muted" if pet_data["muted"] else "Bubbles",
-            icon="speaker-slash" if pet_data["muted"] else "speaker-high",
-        ),
-        fenn.spacer(),
-        fenn.chips("page_tab", ["Stats", "Settings"], selected=runtime["page_tab"]),
-    ], gap=6, align="center")
+    hero_card = fenn.card([
+        fenn.row([
+            fenn.text(name, size="title", color="white", bold=True),
+            fenn.text(f"· {stage.title()}", size="small", color="dim"),
+            fenn.spacer(),
+            fenn.icon(m_icon, size=13, color="white"),
+            fenn.text(mood, size="small", color="white"),
+            fenn.text(f"· {cur_streak}d", size="small", color="dim", mono=True),
+        ], gap=4, align="center"),
+        cat_can,
+        fenn.row([
+            fenn.button("act_pet", label="Pet", icon="heart"),
+            fenn.button("act_focus", label=focus_label, icon="timer", primary=runtime["focus_active"]),
+            fenn.button(
+                "act_mute",
+                label="Muted" if pet_data["muted"] else "Bubbles",
+                icon="speaker-slash" if pet_data["muted"] else "speaker-high",
+            ),
+            fenn.spacer(),
+            fenn.chips("page_tab", ["Stats", "Settings"], selected=runtime["page_tab"]),
+        ], gap=5, align="center"),
+    ], padding=9, gap=5)
 
-    body = [cat_can, controls]
+    body = [hero_card]
 
     if runtime["page_tab"] == 0:
-        stats_card = fenn.card([
-            fenn.row([
-                fenn.text(name, size="title", color="white", bold=True),
-                fenn.text(f"· {stage.title()}", size="body", color="dim"),
-                fenn.spacer(),
-                fenn.text(f"Mood: {mood}", size="small", color="white"),
-            ], gap=4, align="center"),
-            fenn.progress(xp_frac, color="white"),
-            fenn.grid(3, [
-                fenn.column([
-                    fenn.text("Age", size="small", color="dim"),
-                    fenn.text(f"{age_days} d", color="white", bold=True, mono=True),
-                ], gap=1),
-                fenn.column([
-                    fenn.text("Focus Time", size="small", color="dim"),
-                    fenn.text(f"{focus_hours:.1f} h", color="white", bold=True, mono=True),
-                ], gap=1),
-                fenn.column([
-                    fenn.text("XP", size="small", color="dim"),
-                    fenn.text(f"{xp}", color="white", bold=True, mono=True),
-                ], gap=1),
-                fenn.column([
-                    fenn.text("Streak", size="small", color="dim"),
-                    fenn.text(f"{cur_streak} d", color="white", bold=True, mono=True),
-                ], gap=1),
-                fenn.column([
-                    fenn.text("Best Streak", size="small", color="dim"),
-                    fenn.text(f"{best_streak} d", color="white", bold=True, mono=True),
-                ], gap=1),
-                fenn.column([
-                    fenn.text("Today Active", size="small", color="dim"),
-                    fenn.text(f"{int(today_m)}/10 m", color="white", bold=True, mono=True),
-                ], gap=1),
-            ], gap=8),
-            fenn.divider(),
-            fenn.row([
-                fenn.text(f"Pets: {int(pet_data.get('total_pets', 0))}", size="small", color="dim", mono=True),
-                fenn.text(f"Treats: {int(pet_data.get('treats_fed', 0))}", size="small", color="dim", mono=True),
-                fenn.text(f"Play: {int(pet_data.get('play_sessions', 0))}", size="small", color="dim", mono=True),
-                fenn.spacer(),
-            ], gap=12, align="center"),
-        ], padding=10, gap=8)
+        metrics_row = fenn.grid(3, [
+            fenn.card([
+                fenn.row([fenn.icon("flame", size=13, color="white"), fenn.text("Streak", size="small", color="dim")], gap=4, align="center"),
+                fenn.text(f"{cur_streak} d", size="title", color="white", bold=True, mono=True),
+                fenn.text(f"Best {best_streak} d", size="small", color="faint"),
+            ], padding=8, gap=2),
+            fenn.card([
+                fenn.row([fenn.icon("clock", size=13, color="white"), fenn.text("Focus Time", size="small", color="dim")], gap=4, align="center"),
+                fenn.text(f"{focus_hours:.1f} h", size="title", color="white", bold=True, mono=True),
+                fenn.text(f"{int(focus_mins)} min", size="small", color="faint"),
+            ], padding=8, gap=2),
+            fenn.card([
+                fenn.row([fenn.icon("calendar", size=13, color="white"), fenn.text("Age", size="small", color="dim")], gap=4, align="center"),
+                fenn.text(f"{age_days} d", size="title", color="white", bold=True, mono=True),
+                fenn.text(f"Born {birth_date}", size="small", color="faint"),
+            ], padding=8, gap=2),
+        ], gap=6)
+
+        xp_text = f"{xp} XP (Max)" if next_xp == floor_xp else f"{xp} / {next_xp} XP"
+        goal_text = "Qualified" if today_m >= MIN_DAILY_ACTIVE_FOR_STREAK else f"{today_m:.1f} / 10 m"
 
         if runtime["reset_armed"]:
-            reset_row = fenn.row([
+            care_footer = fenn.row([
                 fenn.text("Reset all stats and age?", size="small", color="white"),
                 fenn.spacer(),
                 fenn.button("act_reset_cancel", label="Cancel"),
                 fenn.button("act_reset_confirm", label="Confirm Reset", icon="trash"),
-            ], gap=6, align="center")
+            ], gap=5, align="center")
         else:
-            reset_row = fenn.row([
-                fenn.text(f"Born {pet_data.get('birth_date', _today_iso())}", size="small", color="faint"),
+            care_footer = fenn.row([
+                fenn.icon("heart", size=12, color="dim"),
+                fenn.text(f"{int(pet_data.get('total_pets', 0))}", size="small", color="white", mono=True),
+                fenn.text("pets", size="small", color="faint"),
+                fenn.icon("cookie", size=12, color="dim"),
+                fenn.text(f"{int(pet_data.get('treats_fed', 0))}", size="small", color="white", mono=True),
+                fenn.text("treats", size="small", color="faint"),
+                fenn.icon("sparkle", size=12, color="dim"),
+                fenn.text(f"{int(pet_data.get('play_sessions', 0))}", size="small", color="white", mono=True),
+                fenn.text("play", size="small", color="faint"),
                 fenn.spacer(),
                 fenn.button("act_reset_arm", label="Reset stats", icon="arrow-counter-clockwise"),
-            ], gap=6, align="center")
+            ], gap=4, align="center")
 
-        body.extend([stats_card, reset_row])
+        progress_card = fenn.card([
+            fenn.row([
+                fenn.text(f"Growth · {stage.title()}", size="small", color="white", bold=True),
+                fenn.spacer(),
+                fenn.text(xp_text, size="small", color="dim", mono=True),
+            ], align="center"),
+            fenn.progress(xp_frac, color="white"),
+            fenn.row([
+                fenn.text("Daily 10m Streak Goal", size="small", color="dim"),
+                fenn.spacer(),
+                fenn.text(goal_text, size="small", color="white" if today_m >= MIN_DAILY_ACTIVE_FOR_STREAK else "dim", mono=True),
+            ], align="center"),
+            fenn.progress(today_frac, color="white"),
+            fenn.divider(),
+            care_footer,
+        ], padding=9, gap=5)
+
+        body.extend([metrics_row, progress_card])
 
     else:
         toggles = pet_data["toggles"]
@@ -445,20 +498,29 @@ def build_page_view(pose):
             ("night", "Night (1am-5am)"),
             ("eat", "Eat (dropped file)"),
         ]
-        settings_card = fenn.card([
+        on_cnt = sum(1 for k, _ in toggle_items if toggles.get(k, True))
+        input_name = name if runtime["name_draft"] is None else runtime["name_draft"]
+        identity_card = fenn.card([
             fenn.row([
-                fenn.text("Name", color="white", bold=True),
-                fenn.text_input("pet_name", value=name, hint="Pet name...", width=180),
+                fenn.text("Pet Name", color="white", bold=True),
+                fenn.text_input("pet_name", value=input_name, hint="Pet name...", width=170, live=True),
                 fenn.spacer(),
-                fenn.text("Drop a file on page to feed", size="small", color="faint"),
+                fenn.text("Drop a file on window to feed", size="small", color="faint"),
             ], gap=8, align="center"),
+        ], padding=9, gap=4)
+        reactions_card = fenn.card([
+            fenn.row([
+                fenn.text("Reactions & Sensors", size="small", color="white", bold=True),
+                fenn.spacer(),
+                fenn.text(f"{on_cnt}/{len(toggle_items)} active", size="small", color="dim"),
+            ], align="center"),
             fenn.divider(),
             fenn.grid(2, [
                 fenn.toggle(f"tog:{k}", toggles.get(k, True), label=lbl)
                 for k, lbl in toggle_items
-            ], gap=6),
-        ], padding=10, gap=8)
-        body.append(settings_card)
+            ], gap=5),
+        ], padding=9, gap=6)
+        body.extend([identity_card, reactions_card])
 
     actions = [
         {"id": "tab_stats", "icon": "chart-bar", "tooltip": "Stats"},
@@ -586,12 +648,18 @@ def on_event(msg):
     if eid == "tab_stats" and kind == "click":
         runtime["page_tab"] = 0
         runtime["reset_armed"] = False
+        if runtime["name_draft"] is not None:
+            runtime["name_draft"] = None
+            save_pet_state(pet_data)
     elif eid == "tab_settings" and kind == "click":
         runtime["page_tab"] = 1
         runtime["reset_armed"] = False
     elif eid == "page_tab" and kind == "change":
         runtime["page_tab"] = int(val.get("index", 0) if isinstance(val, dict) else 0)
         runtime["reset_armed"] = False
+        if runtime["page_tab"] == 0 and runtime["name_draft"] is not None:
+            runtime["name_draft"] = None
+            save_pet_state(pet_data)
     elif eid == "act_focus" and kind == "click":
         runtime["focus_active"] = not runtime["focus_active"]
         if runtime["focus_active"]:
@@ -615,14 +683,20 @@ def on_event(msg):
         runtime["focus_active"] = False
         runtime["reset_armed"] = False
         runtime["active_xp_bucket"] = 0.0
+        runtime["last_habit_ts"] = time.monotonic()
         _refresh_state()
         save_pet_state(pet_data)
     elif eid == "pet_name" and kind in ("submit", "change"):
-        cleaned = (val or "").strip()[:18]
+        raw_val = "" if val is None else str(val)
+        runtime["name_draft"] = raw_val[:18]
+        cleaned = raw_val.strip()[:18]
         if cleaned:
             pet_data["name"] = cleaned
             if kind == "submit":
+                runtime["name_draft"] = None
                 save_pet_state(pet_data)
+        elif kind == "submit":
+            runtime["name_draft"] = None
     elif eid.startswith("tog:") and kind == "change":
         key = eid.split(":", 1)[1]
         if key in pet_data["toggles"]:
@@ -693,6 +767,15 @@ def on_shutdown(_):
 
 
 def anim_tick():
+    now_m = time.monotonic()
+    # Lightweight 0.35s hover check when user is active so notch hover name tag appears promptly
+    if runtime["state"] != "sleep" and (now_m - runtime["last_hover_poll"]) >= 0.35:
+        runtime["last_hover_poll"] = now_m
+        now_in = is_cursor_in_notch()
+        if now_in and not runtime["in_notch"]:
+            runtime["name_tag_until"] = now_m + NAME_TAG_DURATION
+        runtime["in_notch"] = now_in
+
     _refresh_state()
     if app._timers:
         # Run 30fps while name tag is fading or high-motion state active
