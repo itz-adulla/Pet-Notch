@@ -325,19 +325,89 @@ def add_purr_lines(shapes, bx, by, s, phase, purr_intensity):
         ))
 
 
-def add_head_and_ears(shapes, hx, hy, hr, s, ear_droop, ear_twitch, twitch_side):
+def add_charging_plug(shapes, bx, bottom_y, s):
+    """Tiny pure-white power plug with thin black outline and cord hugged by the cat."""
+    thin = _thin(s)
+    px = bx - 5.2 * s
+    py = bottom_y - 3.6 * s
+    # Thin curving cord down to bottom
+    shapes.append(fenn.line([
+        [_r(px), _r(py + 1.8 * s)],
+        [_r(px - 2.4 * s), _r(py + 3.6 * s)],
+        [_r(px - 4.8 * s), _r(bottom_y)],
+    ], color=WHITE, width=_r(max(0.8, 0.9 * s))))
+    # Tiny prongs
+    shapes.append(fenn.line([[_r(px - 0.8 * s), _r(py - 1.8 * s)], [_r(px - 0.8 * s), _r(py - 3.2 * s)]], color=WHITE, width=thin))
+    shapes.append(fenn.line([[_r(px + 0.8 * s), _r(py - 1.8 * s)], [_r(px + 0.8 * s), _r(py - 3.2 * s)]], color=WHITE, width=thin))
+    # Plug body
+    shapes.append(fenn.rect(_r(px - 2.1 * s), _r(py - 1.8 * s), _r(4.2 * s), _r(3.6 * s), radius=_r(1.1 * s), fill=WHITE, stroke=BLACK, width=thin))
+
+
+def add_lightning_bolt(shapes, cx, cy, s, alpha=1.0):
+    """Glowing pure-white lightning bolt for charging start."""
+    col = _white_alpha(alpha)
+    shapes.append(fenn.polygon([
+        [_r(cx + 0.8 * s), _r(cy - 3.4 * s)],
+        [_r(cx - 1.8 * s), _r(cy + 0.3 * s)],
+        [_r(cx + 0.2 * s), _r(cy + 0.3 * s)],
+    ], fill=col))
+    shapes.append(fenn.polygon([
+        [_r(cx - 0.2 * s), _r(cy - 0.3 * s)],
+        [_r(cx + 1.8 * s), _r(cy - 0.3 * s)],
+        [_r(cx - 0.8 * s), _r(cy + 3.4 * s)],
+    ], fill=col))
+
+
+def add_speech_bubble(shapes, bx, by, label_txt, s):
+    """Small white speech bubble with thin black outline and text ('?' or '...')."""
+    thin = _thin(s)
+    bw = 8.4 * s if label_txt == "..." else 6.6 * s
+    bh = 6.2 * s
+    shapes.append(fenn.rect(_r(bx - bw * 0.5), _r(by - bh * 0.5), _r(bw), _r(bh), radius=_r(2.4 * s), fill=WHITE, stroke=BLACK, width=thin))
+    shapes.append(fenn.label(_r(bx), _r(by), label_txt, size=max(7, int(round(7.5 * s))), color=BLACK, anchor="center", bold=True))
+
+
+def add_download_package(shapes, bx, bottom_y, s, prog):
+    """Tiny white package with thin black outline & ribbon; fades after ~4 seconds."""
+    if prog >= 0.99:
+        return
+    alpha = 1.0 if prog < 0.80 else max(0.0, 1.0 - (prog - 0.80) / 0.20)
+    if alpha <= 0.03:
+        return
+    w_col = _white_alpha(alpha)
+    b_col = _black_alpha(alpha)
+    thin = _thin(s)
+
+    if prog < 0.25:
+        px = bx + 4.8 * s
+        py = bottom_y - 4.4 * s
+    else:
+        px = bx + 9.2 * s
+        py = bottom_y - 2.2 * s
+
+    pw = 5.4 * s
+    ph = 4.4 * s
+    shapes.append(fenn.rect(_r(px - pw * 0.5), _r(py - ph * 0.5), _r(pw), _r(ph), radius=_r(0.9 * s), fill=w_col, stroke=b_col, width=thin))
+    # Ribbon cross
+    shapes.append(fenn.line([[_r(px), _r(py - ph * 0.5)], [_r(px), _r(py + ph * 0.5)]], color=b_col, width=thin))
+    shapes.append(fenn.line([[_r(px - pw * 0.5), _r(py)], [_r(px + pw * 0.5), _r(py)]], color=b_col, width=thin))
+    # Tiny bow loops
+    shapes.append(fenn.circle(_r(px - 0.9 * s), _r(py - ph * 0.5 - 0.5 * s), _r(0.75 * s), stroke=b_col, width=thin))
+    shapes.append(fenn.circle(_r(px + 0.9 * s), _r(py - ph * 0.5 - 0.5 * s), _r(0.75 * s), stroke=b_col, width=thin))
+
+
+def add_head_and_ears(shapes, hx, hy, hr, s, ear_droop, ear_twitch, twitch_side, ear_tilt=0.0):
     """Slightly wide round head with two pointed triangular ears (gently rounded tips)."""
-    # Slightly wider-than-tall round cat head built from 2 slightly offset circles + central bridge
     dx = hr * 0.14
     shapes.append(fenn.circle(_r(hx - dx), _r(hy), _r(hr * 0.96), fill=WHITE))
     shapes.append(fenn.circle(_r(hx + dx), _r(hy), _r(hr * 0.96), fill=WHITE))
     shapes.append(fenn.circle(_r(hx), _r(hy), _r(hr * 0.98), fill=WHITE))
 
-    # Two clearly pointed triangular ears with subtle rounded tip (NO knobs or bobbles)
     for side in (-1, 1):
         tw = ear_twitch * 1.0 * s if side == twitch_side else 0.0
-        droop_x = side * ear_droop * 1.6 * s
-        droop_y = ear_droop * 2.0 * s + tw
+        tilt_dy = ear_tilt * side * 1.4 * s
+        droop_x = side * ear_droop * 1.6 * s + ear_tilt * 0.8 * s
+        droop_y = ear_droop * 2.0 * s + tw + tilt_dy
 
         in_x = hx + side * hr * 0.34
         out_x = hx + side * hr * 0.98
@@ -434,11 +504,11 @@ def add_face_cutouts(shapes, hx, hy, hr, s, pose):
     happy_b = pose.get("happy_blend", 0.0)
 
     # Eyes
-    if st in ("love", "wake") or beh == "reunion_joy":
+    elif st in ("love", "wake", "battery_full", "net_reconnect") or beh == "reunion_joy":
         for side in (-1, 1):
             ex = hx + side * sep + cur_x * 0.35
             shapes.append(fenn.arc(_r(ex), _r(eye_y + 0.6 * s), _r(1.65 * s), -65, 65, color=BLACK, width=_r(max(1.1, 1.35 * s))))
-    elif pose.get("purr_intensity", 0.0) > 0.45:
+    elif pose.get("purr_intensity", 0.0) > 0.45 or st == "charging":
         for side in (-1, 1):
             ex = hx + side * sep + cur_x * 0.25
             shapes.append(fenn.arc(_r(ex), _r(eye_y + 0.35 * s), _r(1.65 * s), -58, 58, color=BLACK, width=_r(max(1.0, 1.3 * s))))

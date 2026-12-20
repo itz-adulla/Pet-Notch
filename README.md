@@ -1,33 +1,35 @@
 # Notch Pet for Fenn
 
-A smooth, Dynamic Island-style **pure white (`#FFFFFF`) vector cat** with `#000000` cut-out facial features that lives in your open Fenn notch (`wide` tile), reacts to what you are doing on Windows, has autonomous idle behaviors, lasting moods, and interactive feeding, play, and purr-hold mechanics.
+A smooth, Dynamic Island-style **pure white (`#FFFFFF`) vector cat** with `#000000` cut-out facial features that lives in your open Fenn notch (`wide` tile), reacts to local Windows state, has autonomous idle behaviors, lasting moods, and interactive feeding, play, and purr-hold mechanics.
 
-> **Notes on Fenn Protocol v1 Limits:**
-> - **Closed pill:** Fenn Protocol v1 only supports `ring`, `glyph`, and `pulse` badges in the collapsed pill—custom `canvas` sprites are not supported there, so Notch Pet renders in the open notch's `wide` tile.
-> - **Hover & drag/hold events:** Fenn Canvas sends discrete left `click` (`{"x", "y"}`) and `key` (`{"key", "repeat", "shift"}` when `keys=True`) events, plus `files` drops while the page is open. It does **not** emit `pointerdown`, `pointerup`, `drag`, `mousemove`, `right-click`, or `tile_hover` events.
->   - **Yarn ball**: Clicking near the yarn ball (or clicking **Yarn**) flicks it with 2D physics (friction, wall bounces, squashy bounce).
->   - **Laser dot**: Holding **`L`** on the open page canvas (`keys=True` repeat) or toggling **Laser** moves the white dot with your cursor.
->   - **Hold-to-purr**: Holding **`Space`** or **`P`** on the open page canvas (`keys=True` repeat) purrs while held and eases out over 300 ms on release; on the tile, rapid double-click (or the **Purr** button) simulates press-and-release hold.
->   - **File drops**: Fenn sends `files` while the plugin page is open (`accepts_files = true`).
+> **Notes on API & Protocol Limits:**
+> - **Closed pill & hover/drag/hold:** Fenn Protocol v1 only supports `ring`, `glyph`, and `pulse` badges in the collapsed pill, and only discrete `click` + `key` (when `keys=True`) events on canvases (no `pointerdown`/`pointerup`/`drag`/`hover`). Yarn flick uses clicks, Laser uses `L` key hold or toggle, Hold-to-purr uses `Space`/`P` hold or double-click/**Purr**, and Name Tag uses top-center cursor entry.
+> - **Desktop PCs (no battery):** On desktops where `psutil.sensors_battery()` / `GetSystemPowerStatus` reports no battery, battery/charging reactions do nothing.
+> - **Downloads watcher:** Uses Windows `SHGetKnownFolderPath` (read-only `os.scandir` polling every ~3.5s, ignoring partial extensions until size is stable for 2s) rather than adding a `watchdog` dependency.
+> - **Wi-Fi/internet detection:** Uses `psutil.net_if_stats()` + Windows `INetworkListManager::GetConnectivity` via `ctypes` COM with zero pings and zero network traffic.
 
-## Interactions
+## System Reactions (Local Only, Priority: `sleep > meeting > reactions > behaviors`)
 
-1. **Feed it (`files` drop)**:
-   - Image drop (`.png`, `.jpg`, `.gif`, etc.) spawns a small white **fish treat** (thin black outline & eye); cat looks, pounces, chews (`nom nom` + crumbs), licks its lips, and gains `+10` mood.
-   - Any other file spawns plain food (`+5` mood). Files are **never** read, moved, copied, or deleted.
-   - **Fullness cap**: After 5 consecutive feedings in 3 minutes, the cat rubs its belly and refuses more until cooldown passes.
-2. **Play (Yarn Ball & Laser Dot)**:
-   - Tiny white **yarn ball** with thin black strands sits in the corner; flicking/clicking it rolls & bounces it within the canvas while the cat tracks, crouches, and pounces to bat it back.
-   - **Laser dot**: Hold **`L`** on the open page (or click **Laser**) to guide the white dot; the cat chases it.
-   - Grants `+8` mood per session (3-minute cooldown), and after ~60 seconds of continuous play the cat gets tired and pants.
-3. **Pet & Hold**:
-   - Single click gives a short heart reaction (`+5` mood).
-   - Hold **`Space`/`P`** (on open page) or double-click / click **Purr** for half-closed eyes, thin vibration lines, `+1 mood/sec`, and a smooth 300 ms ease-out on release.
+1. **Battery & Charging (`charging`, `tired`, `battery_full`)**:
+   - Plugged in & charging: hugs a tiny white plug with cord, half-closed content eyes, glowing white lightning bolt on plug-in.
+   - `< 20%` and unplugged: tired posture, droopy ears, one-bar battery icon (`<= 10%` adds a small shaking worry shiver).
+   - Fully charged (`>= 99%` while plugged): happy stretch, then relaxes.
+2. **Wi-Fi / Internet Drops (`net_drop`, `net_reconnect`)**:
+   - Requires connection loss for `>= 3s` before reacting: tilts head & ears with a white `"?"` bubble (`0–10s`), switching to `"..."` after `10s`.
+   - Reconnects with a perk-up hop (`!`).
+3. **Download Finished (`download_done`)**:
+   - Watches Downloads read-only, ignores `.crdownload`/`.part`/`.tmp`/`.download`/`.opdownload`/`.partial`, waits 2s for size stability, and debounces multi-file batches into one reaction.
+   - Cat trots in carrying a tiny white package with thin black outline & ribbon, sets it down, and the package fades out after ~4s. Toggleable in **Settings** (`Downloads reaction`).
 
 ## Manual Test Checklist
 
-- [ ] **Feed (Plain vs Fish Treat & Fullness)**: Open the Notch Pet page, drop a `.png`/`.jpg` image onto Fenn → verify the white fish treat appears, cat pounces, chews with crumbs, licks its lips, and mood rises `+10`. Drop a `.txt` file → plain food (`+5`). Drop 5+ files in a row → after 5, the cat rubs its belly and refuses more until 3 minutes pass.
-- [ ] **Play (Yarn Ball & 60s Fatigue)**: Click the yarn ball in the corner (or click **Yarn**) → verify rolling, friction, squashy wall bounces, and the cat watching/pouncing to bat it away (`+8` mood once per session). Keep flicking/playing for ~60s → verify the cat gets tired and pants.
-- [ ] **Play (Laser Dot)**: With the Notch Pet page open, hold **`L`** (or click **Laser**) and move your mouse → verify the white laser dot tracks your cursor and the cat chases it.
-- [ ] **Pet & Hold**: Single-click the cat → short hearts (`+5` mood). Hold **`Space`** or **`P`** on the open page (or double-click the cat / click **Purr**) → half-closed eyes, thin vibration lines, `+1` mood/sec; release `Space`/`P` (or click again) → eases back smoothly over ~300 ms.
-- [ ] **Idle Behaviors & Moods**: Check **Settings** tab debug buttons (`Groom`, `Chase`, `Stretch`, `Knock`, `Sulking`, `Bored`, `Content`, `Happy`) and verify `state.json` persists under `%APPDATA%\Fenn\plugin-data\notchpet\`.
+### System Reactions
+- [ ] **Battery & Charging**: On a laptop, unplug the charger below 20% → tired posture + 1-bar battery (`<= 10%` shakes); plug charger back in → hugs white plug + glowing lightning bolt; charge to 99–100% → happy stretch. *(Or click **Plug In** / **Full Bat** in Settings debug row; desktop PCs skip battery reactions.)*
+- [ ] **Wi-Fi / Internet Drop**: Turn Wi-Fi off in Windows Quick Settings for >3 seconds → cat tilts head & ears with `"?"`, then `"..."` after 10 seconds. Turn Wi-Fi back on → perk-up hop (`!`). *(Or click **Net Drop** / **Reconnect** in Settings debug row.)*
+- [ ] **Download Finished**: Download any file to your Windows `Downloads` folder (or save a test file there and wait 2s) → cat trots in with a white ribboned package, sets it down, and it fades out after ~4s. Toggle **Downloads reaction** off in Settings and verify no reaction triggers.
+
+### Interactions, Behaviors, Moods & Stats
+- [ ] **Feed (`files` drop)**: Drop an image onto the open page → white fish treat (`+10` mood); drop `.txt` → plain food (`+5`); 6th drop in 3 min → belly rub & refusal.
+- [ ] **Play**: Click the yarn ball (or **Yarn**) for 2D bounce & pounce (`+8` mood, tired panting after ~60s); hold **`L`** (or click **Laser**) for mouse-following laser dot.
+- [ ] **Pet & Hold**: Click cat (`+5` mood, hearts); hold **`Space`/`P`** on the open page (or double-click / **Purr**) for half-closed eyes, vibration lines, `+1 mood/sec`, and 300 ms release ease.
+- [ ] **Stats & Name Tag**: Hover into notch for 3s fading name tag; click tag/chart icon for `birth_date`, `age_days`, `total_focus_minutes`, 10m-threshold `current_streak` / `longest_streak`, and 2-step **Reset stats**.

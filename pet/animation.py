@@ -27,6 +27,7 @@ def ease_in_out(t):
 _STATE_POSES = {
     "idle": {"curl": 0.0, "body_y": 0.0, "head_y": 0.0, "ear_droop": 0.0, "eye_open": 1.0, "tail_amp": 0.75, "tail_speed": 2.1, "santa": 0.0},
     "sleep": {"curl": 0.65, "body_y": 1.2, "head_y": 2.4, "ear_droop": 0.25, "eye_open": 0.0, "tail_amp": 0.16, "tail_speed": 1.0, "santa": 1.0},
+    "meeting": {"curl": 0.0, "body_y": 0.2, "head_y": 0.2, "ear_droop": 0.05, "eye_open": 0.92, "tail_amp": 0.15, "tail_speed": 0.8, "santa": 0.0},
     "wake": {"curl": 0.0, "body_y": -2.2, "head_y": -2.6, "ear_droop": -0.1, "eye_open": 0.15, "tail_amp": 1.15, "tail_speed": 5.5, "santa": 0.0},
     "dance": {"curl": 0.0, "body_y": -0.8, "head_y": -1.2, "ear_droop": -0.08, "eye_open": 1.0, "tail_amp": 1.25, "tail_speed": 6.2, "santa": 0.0},
     "hot": {"curl": 0.0, "body_y": 0.4, "head_y": 0.6, "ear_droop": 0.35, "eye_open": 0.82, "tail_amp": 0.45, "tail_speed": 3.4, "santa": 0.0},
@@ -36,6 +37,11 @@ _STATE_POSES = {
     "night": {"curl": 0.15, "body_y": 0.7, "head_y": 1.0, "ear_droop": 0.45, "eye_open": 0.45, "tail_amp": 0.28, "tail_speed": 1.2, "santa": 0.0},
     "eat": {"curl": 0.0, "body_y": 0.2, "head_y": 0.4, "ear_droop": 0.0, "eye_open": 0.30, "tail_amp": 1.0, "tail_speed": 4.8, "santa": 0.0},
     "sad": {"curl": 0.18, "body_y": 1.0, "head_y": 1.4, "ear_droop": 0.75, "eye_open": 0.55, "tail_amp": 0.15, "tail_speed": 0.9, "santa": 0.0},
+    "charging": {"curl": 0.0, "body_y": 0.3, "head_y": 0.4, "ear_droop": 0.0, "eye_open": 0.40, "tail_amp": 0.50, "tail_speed": 1.8, "santa": 0.0},
+    "battery_full": {"curl": 0.0, "body_y": 0.8, "head_y": 1.0, "ear_droop": -0.08, "eye_open": 0.20, "tail_amp": 0.85, "tail_speed": 3.0, "santa": 0.0},
+    "net_drop": {"curl": 0.0, "body_y": 0.2, "head_y": 0.5, "ear_droop": 0.10, "eye_open": 1.0, "tail_amp": 0.30, "tail_speed": 1.2, "santa": 0.0},
+    "net_reconnect": {"curl": 0.0, "body_y": -1.8, "head_y": -2.2, "ear_droop": -0.12, "eye_open": 1.0, "tail_amp": 1.20, "tail_speed": 5.5, "santa": 0.0},
+    "download_done": {"curl": 0.0, "body_y": 0.0, "head_y": 0.0, "ear_droop": -0.08, "eye_open": 1.0, "tail_amp": 1.05, "tail_speed": 4.2, "santa": 0.0},
 }
 
 
@@ -71,13 +77,17 @@ class PetAnimator:
         self.twitch_side = 1
 
         self.state_entered_at = now
+        self.critical_low_bat = False
+        self.sys_reaction_prog = 0.0
         self.pose = dict(_STATE_POSES["idle"])
 
-    def set_state(self, state, cursor_side=0, mood_label="content"):
+    def set_state(self, state, cursor_side=0, mood_label="content", critical_low_bat=False, sys_reaction_prog=0.0):
         now = time.monotonic()
         self.cursor_target = float(clamp(cursor_side, -1.0, 1.0))
         self.mood_label = mood_label
         self.mood_blender.set_mood(mood_label)
+        self.critical_low_bat = bool(critical_low_bat)
+        self.sys_reaction_prog = float(sys_reaction_prog)
         if state != self.to_state:
             self.from_state = self.to_state
             self.to_state = state
@@ -109,13 +119,15 @@ class PetAnimator:
             return True
         if self.twitch_start > 0.0 and (now - self.twitch_start) <= 0.24:
             return True
-        return self.to_state in ("dance", "love", "wake", "eat", "hot", "focus")
+        if self.critical_low_bat and self.to_state == "tired":
+            return True
+        return self.to_state in ("dance", "love", "wake", "eat", "hot", "focus", "charging", "battery_full", "net_reconnect", "download_done")
 
     def recommended_interval(self):
         """Adaptive tick interval: ~30 fps when moving, ~5 fps when still/asleep."""
         if self.is_high_motion():
             return 0.033
-        if self.to_state in ("sleep", "tired", "night", "sad") or self.mood_label == "sulking":
+        if self.to_state in ("sleep", "meeting", "tired", "night", "sad", "net_drop") or self.mood_label == "sulking":
             return 0.20  # ~5 fps when still/sleeping
         return 0.10      # ~10 fps for gentle breathing in calm idle
 
@@ -240,6 +252,25 @@ class PetAnimator:
 
         purr_vib = math.sin(self.phase * 36.0) * 0.42 * purr_intensity if purr_intensity > 0.05 else 0.0
 
+        # System reaction motions
+        sys_bx = 0.0
+        sys_by = 0.0
+        sys_hx = 0.0
+        if st == "tired" and self.critical_low_bat:
+            shiver = math.sin(self.phase * 32.0) * 0.52
+            sys_bx += shiver
+            sys_hx += shiver
+        elif st == "net_drop":
+            sys_hx += 1.4
+        elif st == "net_reconnect":
+            sys_by -= abs(math.sin(self.phase * 7.5)) * 2.6
+        elif st == "download_done":
+            dp = self.sys_reaction_prog
+            if dp < 0.25:
+                trot = dp / 0.25
+                sys_bx -= (1.0 - trot) * 10.0
+                sys_by -= abs(math.sin(trot * math.pi * 3.0)) * 1.6
+
         beh_body_x = 0.0
         beh_body_y = 0.0
         beh_head_x = 0.0
@@ -288,10 +319,10 @@ class PetAnimator:
             "tail_phase": self.tail_phase,
             "tail_amp": self.pose["tail_amp"],
             "curl": self.pose["curl"],
-            "body_y": self.pose["body_y"] + slump_y - dance_hop * 1.8 - wake_hop * 3.0 + beh_body_y + eat_by + play_by,
-            "head_y": self.pose["head_y"] + slump_y * 1.35 - dance_hop * 2.1 - wake_hop * 3.4 + beh_head_y + eat_by * 1.1 + play_by,
-            "head_x": beh_cur_x * 1.8 + dance_sway * 2.2 + beh_head_x + eat_hx + play_bx * 1.1 + purr_vib,
-            "body_x": dance_sway * 0.9 + beh_body_x + eat_bx + play_bx + purr_vib,
+            "body_y": self.pose["body_y"] + slump_y - dance_hop * 1.8 - wake_hop * 3.0 + beh_body_y + eat_by + play_by + sys_by,
+            "head_y": self.pose["head_y"] + slump_y * 1.35 - dance_hop * 2.1 - wake_hop * 3.4 + beh_head_y + eat_by * 1.1 + play_by + sys_by,
+            "head_x": beh_cur_x * 1.8 + dance_sway * 2.2 + beh_head_x + eat_hx + play_bx * 1.1 + purr_vib + sys_hx + sys_bx,
+            "body_x": dance_sway * 0.9 + beh_body_x + eat_bx + play_bx + purr_vib + sys_bx,
             "breath": breath,
             "eye_open": self.pose["eye_open"] * blink_factor,
             "ear_droop": clamp(self.pose["ear_droop"] + m["ear_droop_add"], -0.2, 1.2),
@@ -314,4 +345,6 @@ class PetAnimator:
             "play": play_snap,
             "play_tired": play_snap["tired"],
             "purr_intensity": purr_intensity,
+            "sys_prog": self.sys_reaction_prog,
+            "critical_low_bat": self.critical_low_bat,
         }

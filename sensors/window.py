@@ -9,6 +9,8 @@ CODING_EXES = {
     "devenv.exe", "idea64.exe", "zed.exe", "sublime_text.exe",
     "windowsterminal.exe", "wt.exe", "powershell.exe", "cmd.exe",
 }
+MEETING_EXES = {"zoom.exe", "teams.exe", "ms-teams.exe", "webex.exe"}
+MEETING_WORDS = ("zoom meeting", "google meet", "microsoft teams", "meet.google.com", "huddle")
 
 
 def _exe_from_pid(pid):
@@ -42,10 +44,13 @@ def read_active_window():
         pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         exe = _exe_from_pid(pid.value) if pid.value else ""
+        low_t = title.lower()
+        is_meeting = (exe in MEETING_EXES and "meeting" in low_t) or any(w in low_t for w in MEETING_WORDS)
         return {
             "title": title,
             "exe": exe,
             "is_coding": exe in CODING_EXES,
+            "is_meeting": is_meeting,
         }
     except Exception:
-        return {"title": "", "exe": "", "is_coding": False}
+        return {"title": "", "exe": "", "is_coding": False, "is_meeting": False}

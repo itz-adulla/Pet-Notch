@@ -8,19 +8,23 @@ from pet.shapes import (
     _r,
     _thin,
     _white_alpha,
+    add_charging_plug,
     add_curled_tail,
+    add_download_package,
     add_face_cutouts,
     add_fish_treat,
     add_focus_beanie,
     add_head_and_ears,
     add_knock_object,
     add_laser_dot,
+    add_lightning_bolt,
     add_music_note,
     add_name_tag,
     add_paws,
     add_pear_body,
     add_purr_lines,
     add_santa_cap,
+    add_speech_bubble,
     add_sweat_drop,
     add_vector_heart,
     add_yarn_ball,
@@ -107,16 +111,24 @@ def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted):
             if ek == "fish" and eat_p >= 0.78:
                 add_vector_heart(shapes, hx + hr + 4.0 * s, hy - hr * 0.4, 4.0 * s)
 
-    elif st == "wake":
+    elif st in ("wake", "net_reconnect"):
         ex_x = hx + hr + 4.5 * s
         ex_y = hy - 5.5 * s
         shapes.append(fenn.line([[_r(ex_x), _r(ex_y - 3.2 * s)], [_r(ex_x), _r(ex_y + 1.2 * s)]], color=WHITE, width=_r(max(1.2, 1.6 * s))))
         shapes.append(fenn.circle(_r(ex_x), _r(ex_y + 3.2 * s), _r(0.95 * s), fill=WHITE))
 
+    elif st == "charging":
+        glow = 0.6 + 0.4 * abs(math.sin(phase * 5.0))
+        add_lightning_bolt(shapes, hx + hr + 4.5 * s, hy - 3.5 * s, s, alpha=glow)
+
+    elif st == "net_drop":
+        bubble_txt = "..." if pose.get("state_age", 0.0) >= 10.0 else "?"
+        add_speech_bubble(shapes, hx + hr + 5.2 * s, hy - 5.2 * s, bubble_txt, s)
+
     elif st == "sad":
         shapes.append(fenn.label(_r(hx + hr + 4.5 * s), _r(hy - 4.0 * s), "?", size=max(9, int(round(10 * s))), color=WHITE, anchor="center", bold=True))
 
-    if pose.get("behavior") == "reunion_joy":
+    if pose.get("behavior") == "reunion_joy" or st == "battery_full":
         add_vector_heart(shapes, hx + hr + 4.5 * s, hy - hr * 0.5, 3.8 * s)
 
 
@@ -176,7 +188,8 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     bottom_y = by + 9.2 * s * body_mult
 
     shapes = []
-    stretch_env = pose["beh_env"] if pose.get("behavior") == "stretch" else 0.0
+    stretch_env = pose["beh_env"] if pose.get("behavior") == "stretch" else (0.75 if pose.get("state") == "battery_full" else 0.0)
+    ear_tilt = 1.0 if pose.get("state") == "net_drop" else 0.0
 
     # 1. Long curved tail rising from the back and curling at the tip
     add_curled_tail(
@@ -196,7 +209,7 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     add_paws(shapes, bx, bottom_y, s, curl, pose=pose, hx=hx, hy=hy)
 
     # 4. Wide round head + clean pointed triangular ears
-    add_head_and_ears(shapes, hx, hy, hr, s, pose["ear_droop"], pose["ear_twitch"], pose["ear_twitch_side"])
+    add_head_and_ears(shapes, hx, hy, hr, s, pose["ear_droop"], pose["ear_twitch"], pose["ear_twitch_side"], ear_tilt=ear_tilt)
 
     # 5. Cut-out black facial features (#000000) — hidden when sulking facing away
     add_face_cutouts(shapes, hx, hy, hr, s, pose)
@@ -204,8 +217,12 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     # 6. Single optional headpiece (white santa cap on sleep; beanie on focus)
     _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=equipped_hat)
 
-    # 7. Purr vibration lines (when holding pet / releasing over 300ms)
+    # 7. Purr vibration lines & system reaction props
     add_purr_lines(shapes, bx, by, s, pose["phase"], pose.get("purr_intensity", 0.0))
+    if pose.get("state") == "charging":
+        add_charging_plug(shapes, bx, bottom_y, s)
+    elif pose.get("state") == "download_done":
+        add_download_package(shapes, bx, bottom_y, s, pose.get("sys_prog", 0.0))
 
     # 8. Food/treat before pounce catch during 'eat'
     if pose.get("state") == "eat" and pose.get("eat_prog", 0.0) < 0.36:

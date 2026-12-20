@@ -21,6 +21,7 @@ import fenn
 import pet
 from pet.animation import PetAnimator
 from pet.mood import DEFAULT_MOOD_SCORE, check_reunion_kind, decay_mood_active, mood_label_from_score
+from pet.reactions import SystemReactionController
 from pet.render import render_pet_canvas
 from pet.shapes import name_tag_bounds
 from pet.states import (
@@ -31,6 +32,7 @@ from pet.states import (
     xp_for_next_stage,
 )
 from sensors import (
+    DownloadsWatcher,
     MediaSessionReader,
     is_cursor_in_notch,
     read_active_window,
@@ -38,6 +40,7 @@ from sensors import (
     read_cursor_norm,
     read_cursor_side,
     read_idle_seconds,
+    read_network_status,
 )
 
 app = fenn.Plugin()
@@ -187,6 +190,7 @@ if roll_day_and_streaks(pet_data):
 save_pet_state(pet_data)
 
 fsm = PetStateMachine()
+sys_reactions = SystemReactionController()
 animator = PetAnimator(initial_mood=pet_data.get("mood_label", "content"))
 if _reunion_kind:
     animator.behaviors.trigger(_reunion_kind)
@@ -222,6 +226,9 @@ runtime = {
         "media_backend": "none",
         "window_title": "",
         "is_coding": False,
+        "is_meeting": False,
+        "net_connected": True,
+        "download_done": None,
     },
 }
 
@@ -252,11 +259,15 @@ def _record_play_session():
 
 
 def _refresh_state():
+    sys_react, sys_age, sys_prog, critical_low_bat = sys_reactions.update(runtime["sensors"], pet_data["toggles"])
+    runtime["sensors"]["download_done"] = None
+
     new_state = fsm.evaluate(
         runtime["sensors"],
         pet_data["toggles"],
         focus_active=runtime["focus_active"],
         ignored_days=_ignored_days(),
+        sys_reaction=sys_react,
     )
     if new_state != runtime["state"]:
         if new_state in ("dance", "wake", "focus") and runtime["state"] not in ("dance", "wake", "focus"):
@@ -268,6 +279,8 @@ def _refresh_state():
         new_state,
         cursor_side=runtime["sensors"].get("cursor_side", 0),
         mood_label=pet_data.get("mood_label", "content"),
+        critical_low_bat=critical_low_bat,
+        sys_reaction_prog=sys_prog,
     )
 
 
@@ -476,6 +489,7 @@ def build_page_view(pose):
             ("tired", "Tired (battery < 20%)"),
             ("night", "Night (1am-5am)"),
             ("eat", "Eat (dropped file)"),
+            ("downloads", "Downloads reaction"),
         ]
         settings_card = fenn.card([
             fenn.row([
@@ -504,6 +518,13 @@ def build_page_view(pose):
                 fenn.button("dbg_mood:30", label="Bored"),
                 fenn.button("dbg_mood:55", label="Content"),
                 fenn.button("dbg_mood:85", label="Happy"),
+            ], gap=4),
+            fenn.row([
+                fenn.button("dbg_sys:charging", label="Plug In"),
+                fenn.button("dbg_sys:battery_full", label="Full Bat"),
+                fenn.button("dbg_sys:net_drop", label="Net Drop"),
+                fenn.button("dbg_sys:net_reconnect", label="Reconnect"),
+                fenn.button("dbg_sys:download_done", label="Download"),
             ], gap=4),
         ], padding=8, gap=6)
         body.extend([settings_card, debug_card])
@@ -544,6 +565,7 @@ def draw(force_page=False):
 
 def sensor_loop():
     media = MediaSessionReader()
+    dl_watcher = DownloadsWatcher()
     read_cpu_and_battery()
     while not shared["stop"]:
         t0 = time.monotonic()
@@ -554,6 +576,8 @@ def sensor_loop():
             in_notch = is_cursor_in_notch()
             med = media.read()
             win = read_active_window()
+            net = read_network_status()
+            dl_file = dl_watcher.poll()
             app._inbox.put({
                 "type": "sensors",
                 "cpu_percent": cb["cpu_percent"],
@@ -567,13 +591,16 @@ def sensor_loop():
                 "media_backend": med["backend"],
                 "window_title": win["title"],
                 "is_coding": win["is_coding"],
+                "is_meeting": win["is_meeting"],
+                "net_connected": net["connected"],
+                "download_done": dl_file,
             })
         except Exception as exc:
             app.log(f"Sensor poll error: {exc}", "warn")
 
         elapsed = time.monotonic() - t0
-        # Poll slightly faster (1.5s) only while cursor is in notch so name tag triggers promptly
-        step_s = 1.5 if runtime.get("in_notch") else 3.0
+        # Poll slowly (3.5s) normally, or 1.5s while cursor is in notch
+        step_s = 1.5 if runtime.get("in_notch") else 3.5
         time.sleep(max(0.4, step_s - elapsed))
     media.close()
 
@@ -742,6 +769,11 @@ def on_event(msg):
         pet_data["mood_label"] = mood_label_from_score(val_m)
         _refresh_state()
         save_pet_state(pet_data)
+    elif eid.startswith("dbg_sys:") and kind == "click":
+        rname = eid.split(":", 1)[1]
+        dur = 15.0 if rname == "net_drop" else (5.2 if rname == "download_done" else 4.2)
+        sys_reactions.trigger(rname, duration=dur)
+        _refresh_state()
     elif eid == "act_mute" and kind == "click":
         pet_data["muted"] = not pet_data.get("muted", False)
         save_pet_state(pet_data)
