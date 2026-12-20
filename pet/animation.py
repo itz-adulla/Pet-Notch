@@ -6,6 +6,7 @@ import time
 from pet.behaviors import BehaviorController
 from pet.interactions import FeedController, HoldPetController, PlayController
 from pet.mood import MoodBlender
+from pet.species import get_species
 
 BLEND_DURATION = 0.28   # 280 ms smooth blend between states
 BLINK_DURATION = 0.12   # 120 ms smooth eyelid close/open
@@ -49,9 +50,10 @@ _STATE_POSES = {
 class PetAnimator:
     """Continuous parametric animator combining state, mood (500ms blend), & behaviors."""
 
-    def __init__(self, initial_mood="content"):
+    def __init__(self, initial_mood="content", species="cat"):
         now = time.monotonic()
         self.last_time = now
+        self.species_id = species
         self.phase = 0.0
         self.tail_phase = 0.0
 
@@ -83,7 +85,19 @@ class PetAnimator:
         self.sys_reaction_prog = 0.0
         self.gaming_stress = 0
         self.relax_until = 0.0
+        self.unlock_until = 0.0
+        self.unlock_started_at = 0.0
+        self.unlock_banner = None
         self.pose = dict(_STATE_POSES["idle"])
+
+    def trigger_unlock_celebration(self, species_display_name, duration=3.8):
+        now = time.monotonic()
+        self.unlock_started_at = now
+        self.unlock_until = now + duration
+        self.unlock_banner = f"Unlocked {species_display_name}!"
+
+    def set_species(self, species):
+        self.species_id = str(species or "cat").lower()
 
     def set_state(self, state, cursor_side=0, mood_label="content", critical_low_bat=False,
                   sys_reaction_prog=0.0, gaming_stress=0):
@@ -135,6 +149,8 @@ class PetAnimator:
             return True
         if self.critical_low_bat and self.to_state == "tired":
             return True
+        if now < self.unlock_until:
+            return True
         if self.to_state == "meeting":
             # Only 30fps during initial 3.0s 'shhh'/'quiet' gesture, then ultra-low FPS
             return (now - self.state_entered_at) < 3.0
@@ -179,8 +195,11 @@ class PetAnimator:
         if purr_pts > 0:
             self._pending_mood_points += purr_pts
 
-        # Tail phase accumulation
-        tail_mult = m["tail_speed_mult"]
+        sp = get_species(self.species_id)
+        pers = sp.PERSONALITY
+
+        # Tail phase accumulation (driven by species idle personality + mood)
+        tail_mult = m["tail_speed_mult"] * pers["tail_speed_mult"]
         if beh_name == "tail_chase" and beh_prog < 0.72:
             tail_mult *= 2.8
         elif play_snap["actively_playing"]:
@@ -229,7 +248,7 @@ class PetAnimator:
             self.blink_start = 0.0
             blink_factor = 1.0
 
-        # Eased ear twitch (suppressed in meeting so the cat stays still)
+        # Eased ear twitch (suppressed in meeting so the pet stays still)
         if self.to_state != "meeting" and self.twitch_start == 0.0 and now >= self.next_twitch_at:
             self.twitch_start = now
             self.twitch_side = -self.twitch_side
@@ -238,7 +257,7 @@ class PetAnimator:
             tw_elapsed = now - self.twitch_start
             if tw_elapsed >= 0.24:
                 self.twitch_start = 0.0
-                self.next_twitch_at = now + 4.5 + (self.phase % 2.4)
+                self.next_twitch_at = now + (4.5 + (self.phase % 2.4)) / pers["twitch_freq_mult"]
             else:
                 ear_twitch = math.sin(math.pi * (tw_elapsed / 0.24))
 
@@ -248,11 +267,25 @@ class PetAnimator:
             breath_freq = 0.9
             breath = math.sin(self.phase * breath_freq) * 0.42
         else:
-            breath_freq = 1.8 if st == "sleep" else (2.0 if m["happy_blend"] > 0.5 else 2.6)
-            breath = math.sin(self.phase * breath_freq) * (1.25 if m["happy_blend"] > 0.5 else 1.0)
+            breath_freq = (1.8 if st == "sleep" else (2.0 if m["happy_blend"] > 0.5 else 2.6)) * pers["breath_freq_mult"]
+            breath = math.sin(self.phase * breath_freq) * (1.25 if m["happy_blend"] > 0.5 else 1.0) * pers["breath_amp_mult"]
+        hop_mult = pers["hop_mult"]
         dance_sway = math.sin(self.phase * 6.2) if st == "dance" else 0.0
-        dance_hop = abs(math.sin(self.phase * 6.2)) if st == "dance" else 0.0
-        wake_hop = abs(math.sin(self.phase * 7.5)) if st == "wake" else 0.0
+        dance_hop = abs(math.sin(self.phase * 6.2)) * hop_mult if st == "dance" else 0.0
+        wake_hop = abs(math.sin(self.phase * 7.5)) * hop_mult if st == "wake" else 0.0
+        # Bunny cheerful binky mini-hop when happy in idle
+        binky_hop = 0.0
+        if self.species_id == "bunny" and st == "idle" and m["happy_blend"] > 0.55 and beh_name is None:
+            cycle = self.phase % 4.4
+            if cycle < 0.48:
+                binky_hop = math.sin((cycle / 0.48) * math.pi) * 2.6
+        # Unlock celebratory hop
+        unlock_prog = 0.0
+        if now < self.unlock_until:
+            unlock_prog = clamp((now - self.unlock_started_at) / max(0.1, self.unlock_until - self.unlock_started_at), 0.0, 1.0)
+            binky_hop = max(binky_hop, abs(math.sin(self.phase * 9.0)) * 2.4)
+        elif self.unlock_banner is not None:
+            self.unlock_banner = None
         chomp = (0.5 + 0.5 * math.sin(self.phase * 14.0)) if st == "eat" else 0.0
         pant = (0.5 + 0.5 * math.sin(self.phase * 9.0)) if (st == "hot" or play_snap["tired"]) else 0.0
         yawn = (0.5 + 0.5 * math.sin(self.phase * 2.2)) if st == "night" else 0.0
@@ -300,7 +333,11 @@ class PetAnimator:
             if dp < 0.25:
                 trot = dp / 0.25
                 sys_bx -= (1.0 - trot) * 10.0
-                sys_by -= abs(math.sin(trot * math.pi * 3.0)) * 1.6
+                if pers["has_walk_legs"]:
+                    sys_by -= abs(math.sin(trot * math.pi * 3.0)) * 1.6
+
+        if self.species_id == "penguin" and st == "eat" and eat_kind == "fish":
+            eat_by -= abs(math.sin(self.phase * 10.0)) * 2.1
 
         beh_body_x = 0.0
         beh_body_y = 0.0
@@ -344,7 +381,7 @@ class PetAnimator:
         if now < self.relax_until and st not in ("meeting", "gaming", "sleep"):
             relax_env = math.sin(((self.relax_until - now) / 2.2) * math.pi) * 0.55
 
-        tail_amp_out = self.pose["tail_amp"]
+        tail_amp_out = self.pose["tail_amp"] * pers["tail_amp_mult"]
         if st == "gaming":
             # Focused twitch; nervous rapid jitter when performance proxy trips
             if self.gaming_stress >= 1:
@@ -359,8 +396,8 @@ class PetAnimator:
             "tail_phase": self.tail_phase,
             "tail_amp": tail_amp_out,
             "curl": self.pose["curl"],
-            "body_y": self.pose["body_y"] + slump_y + relax_env - dance_hop * 1.8 - wake_hop * 3.0 + beh_body_y + eat_by + play_by + sys_by,
-            "head_y": self.pose["head_y"] + slump_y * 1.35 + relax_env * 1.2 - dance_hop * 2.1 - wake_hop * 3.4 + beh_head_y + eat_by * 1.1 + play_by + sys_by,
+            "body_y": self.pose["body_y"] + slump_y + relax_env - dance_hop * 1.8 - wake_hop * 3.0 - binky_hop + beh_body_y + eat_by + play_by + sys_by,
+            "head_y": self.pose["head_y"] + slump_y * 1.35 + relax_env * 1.2 - dance_hop * 2.1 - wake_hop * 3.4 - binky_hop * 1.1 + beh_head_y + eat_by * 1.1 + play_by + sys_by,
             "head_x": beh_cur_x * 1.8 + dance_sway * 2.2 + beh_head_x + eat_hx + play_bx * 1.1 + purr_vib + sys_hx + sys_bx,
             "body_x": dance_sway * 0.9 + beh_body_x + eat_bx + play_bx + purr_vib + sys_bx,
             "breath": breath,
@@ -388,4 +425,6 @@ class PetAnimator:
             "sys_prog": self.sys_reaction_prog,
             "critical_low_bat": self.critical_low_bat,
             "gaming_stress": self.gaming_stress,
+            "unlock_banner": self.unlock_banner,
+            "unlock_prog": unlock_prog,
         }

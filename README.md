@@ -1,14 +1,32 @@
 # Notch Pet for Fenn
 
-A smooth, Dynamic Island-style **pure white (`#FFFFFF`) vector cat** with `#000000` cut-out facial features that lives in your open Fenn notch (`wide` tile), reacts to local Windows state, has autonomous idle behaviors, lasting moods, and interactive feeding, play, and purr-hold mechanics.
+A smooth, Dynamic Island-style **pure white (`#FFFFFF`) vector pet** (**Cat, Dog, Bunny, Penguin, and Ghost**) with `#000000` cut-out facial features that lives in your open Fenn notch (`wide` tile), reacts to local Windows state, has autonomous idle behaviors, lasting moods, unlockable species, and interactive feeding, play, and purr-hold mechanics.
 
 > **Notes on API & Protocol Limits:**
-> - **Closed pill & hover/drag/hold:** Fenn Protocol v1 only supports `ring`, `glyph`, and `pulse` badges in the collapsed pill, and only discrete `click` + `key` (when `keys=True`) events on canvases (no `pointerdown`/`pointerup`/`drag`/`hover`). Yarn flick uses clicks, Laser uses `L` key hold or toggle, Hold-to-purr uses `Space`/`P` hold or double-click/**Purr**, and Name Tag uses top-center cursor entry.
+> - **Closed pill & hover/drag/hold:** Fenn Protocol v1 only supports `ring`, `glyph`, and `pulse` badges in the collapsed pill (not custom pill vector drawings, so compact head icons render on `small` 1x1 tiles and small pickers). Canvas supports discrete `click` + `key` (when `keys=True`) events only (no `pointerdown`/`pointerup`/`drag`/`hover`). Yarn flick uses clicks, Laser uses `L` key hold or toggle, Hold-to-purr uses `Space`/`P` hold or double-click/**Purr**, and Name Tag uses top-center cursor entry.
+> - **Ghost opacity:** Fenn Canvas applies `#FFFFFFXX` alpha per primitive rather than per layer, so overlapping primitives show brighter/darker internal seams under partial alpha; Ghost therefore renders in solid `#FFFFFF`.
 > - **Desktop PCs (no battery):** On desktops where `psutil.sensors_battery()` / `GetSystemPowerStatus` reports no battery, battery/charging reactions do nothing.
 > - **Downloads watcher:** Uses Windows `SHGetKnownFolderPath` (read-only `os.scandir` polling every ~3.5s, ignoring partial extensions until size is stable for 2s) rather than adding a `watchdog` dependency.
 > - **Wi-Fi/internet detection:** Uses `psutil.net_if_stats()` + Windows `INetworkListManager::GetConnectivity` via `ctypes` COM with zero pings and zero network traffic.
 > - **Meeting detection:** Reads `HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone` (`LastUsedTimeStart > 0` and `LastUsedTimeStop == 0`) plus process names / visible window titles (never reads or records audio/meeting content).
 > - **Gaming & FPS-drop proxy:** Uses foreground process list (`DEFAULT_GAME_EXES` + `game_processes` in `state.json`), monitor `is_fullscreen` geometry, and Windows PDH `\GPU Engine(*engtype_3D)\Utilization Percentage` (never hooks or injects into games). True in-game FPS / ETW PresentMon requires elevation/hooking, so nervous tail twitch & sweat drop use **CPU/GPU spike and sustained load proxies** instead of real FPS.
+
+## Unlockable Species (`pet/species/`)
+
+All species share one parametric rig (`pet/species/base.py`) and swap behavior variants cleanly:
+- **Cat** (`Mochi`) — Starter. Groom/lick paw, tail chase, arch stretch, knock ball.
+- **Dog** (`Biscuit`) — Unlock: **3-day streak**. Floppy bouncing ears, wagging tail, happy tongue, ear scratch (`groom`), & play bow (`stretch`).
+- **Bunny** (`Clover`) — Unlock: **10 total focus hours**. Tall independent ears (droop when sleeping/sulking), puff tail, binky hops, both-paw ear wash (`groom`), & lazy flop (`stretch`).
+- **Penguin** (`Pip`) — Unlock: **25 treats fed**. Thin-outlined face & belly mask, waddle, flapping flippers, flipper preen (`groom`), flipper fan (`hot`), & extra love for fish treats.
+- **Ghost** (`Boo`) — Unlock: **14-day streak** or **20 midnights running**. Wavy hem, stub arms, floats/drifts without walking, 360° spin (`stretch`), & ghostly push (`knock`).
+
+*(Thresholds live in `UNLOCK_RULES` inside `pet/species/__init__.py`. For testing, click **Unlock All** in Settings or press **`U`** on the open page, or set `"debug_unlock_all": true` in `state.json`.)*
+
+### Species & Unlock Test Checklist
+- [ ] **Unlock & Celebration**: Meet a species' unlock threshold (or pre-seed `state.json` e.g. `"current_streak": 3`, `"treats_fed": 25`, `"total_focus_minutes": 600`, or `"midnight_crossings": 20`) → triggers a white vector confetti burst, joyful hop, and `"Unlocked <Species>!"` bubble once.
+- [ ] **Species Picker & Silhouettes**: Open Settings → unlocked species show live previews & **Choose**/**Active**; locked species show a plain white silhouette + lock icon + requirement text.
+- [ ] **Name Preservation**: Switch unlocked species before renaming → name adopts the new default (`Mochi` → `Biscuit`); set a custom name, then switch → custom name and all stats/streaks stay preserved.
+- [ ] **Per-Species States & Accessories**: Check `idle`, `sleep` (white Santa cap fits between/atop ears cleanly), `dance`, `happy`, `sulking`, `gaming` (white headset), and `groom`/`stretch`/`knock` for each species.
 
 ## Context Modes (`sleep > meeting > system reactions > gaming > other`)
 

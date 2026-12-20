@@ -1,4 +1,4 @@
-"""Smooth vector Canvas renderer for Notch Pet (full cat & compact head-only cat)."""
+"""Species-agnostic smooth vector Canvas renderer for Notch Pet."""
 
 import math
 import fenn
@@ -9,60 +9,57 @@ from pet.shapes import (
     _thin,
     _white_alpha,
     add_charging_plug,
-    add_curled_tail,
     add_download_package,
-    add_face_cutouts,
     add_fish_treat,
-    add_focus_beanie,
-    add_gaming_headset,
-    add_head_and_ears,
     add_knock_object,
     add_laser_dot,
     add_lightning_bolt,
     add_music_note,
     add_name_tag,
-    add_paws,
-    add_pear_body,
     add_purr_lines,
-    add_santa_cap,
     add_speech_bubble,
     add_sweat_drop,
     add_vector_heart,
     add_yarn_ball,
 )
+from pet.species import get_species
 
-# Growth stage body proportions
-_STAGE_SCALE = {
-    "kitten": (0.94, 0.85),  # (head_mult, body_mult)
-    "young": (0.98, 0.96),
-    "adult": (1.02, 1.05),
-}
+_CONFETTI_ANGLES = (0.25, 0.95, 1.75, 2.55, 3.35, 4.15, 4.95, 5.70)
 
 
-def _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=None):
-    """Draws at most ONE headpiece (sleep santa cap > gaming headset > focus beanie)."""
-    if equipped_hat == "beanie":
-        add_focus_beanie(shapes, hx, hy, hr, s)
+def add_confetti_burst(shapes, cx, cy, s, prog):
+    """Pure-white vector confetti burst for one-time species unlock celebration."""
+    if prog <= 0.01 or prog >= 0.99:
         return
-    if equipped_hat == "santa":
-        add_santa_cap(shapes, hx, hy, hr, s, 1.0, pose["breath"])
-        return
+    alpha = 1.0 if prog < 0.72 else max(0.0, (1.0 - prog) / 0.28)
+    col = _white_alpha(alpha)
+    dist_base = (4.0 + prog * 17.0) * s
+    drop = (prog * prog) * 6.5 * s
+    for idx, ang in enumerate(_CONFETTI_ANGLES):
+        px = cx + math.cos(ang) * dist_base * (0.85 + (idx % 2) * 0.25)
+        py = cy + math.sin(ang) * dist_base * 0.72 + drop - 4.0 * s
+        r = (0.85 + (idx % 3) * 0.25) * s
+        if idx % 2 == 0:
+            shapes.append(fenn.circle(_r(px), _r(py), _r(r), fill=col))
+        else:
+            shapes.append(fenn.polygon([
+                [_r(px), _r(py - r * 1.3)],
+                [_r(px + r * 1.1), _r(py)],
+                [_r(px), _r(py + r * 1.3)],
+                [_r(px - r * 1.1), _r(py)],
+            ], fill=col))
 
-    santa_settle = pose.get("santa", 0.0)
-    if santa_settle > 0.02:
-        add_santa_cap(shapes, hx, hy, hr, s, santa_settle, pose["breath"])
-        return
 
-    if pose["state"] == "gaming":
-        add_gaming_headset(shapes, hx, hy, hr, s)
-        return
-
-    if pose["state"] == "focus":
-        add_focus_beanie(shapes, hx, hy, hr, s)
-
-
-def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted):
+def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted, unlock_banner=None, canvas_w=104):
     """Draws pure-white anti-aliased floating mood overlays (no belly/body clutter)."""
+    if unlock_banner:
+        prog = float(pose.get("unlock_prog", 0.5))
+        alpha = 1.0 if prog < 0.75 else max(0.0, (1.0 - prog) / 0.25)
+        bw_est = max(13.8, len(unlock_banner) * 3.1 + 3.0) * s
+        bx_ub = min(canvas_w - bw_est * 0.5 - 1.5, hx + hr + 5.0 * s)
+        add_speech_bubble(shapes, bx_ub, max(4.2 * s, hy - 6.0 * s), unlock_banner, s, alpha=alpha)
+        return
+
     if muted:
         return
 
@@ -98,7 +95,6 @@ def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted):
         add_sweat_drop(shapes, hx + hr + 3.2 * s, hy - 3.0 * s + prog * 6.5 * s, 3.8 * s, alpha=1.0 - prog * 0.7)
 
     elif st == "meeting":
-        # Small "quiet" bubble ONCE at the start (< 3.0s), then zero bubbles/clutter
         age = float(pose.get("state_age", 9.9))
         if age < 3.0:
             alpha = 1.0 if age < 2.2 else max(0.0, (3.0 - age) / 0.8)
@@ -144,99 +140,75 @@ def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted):
         add_vector_heart(shapes, hx + hr + 4.5 * s, hy - hr * 0.5, 3.8 * s)
 
 
-def render_compact_cat(w, h, pose, muted=False, equipped_hat=None,
-                       name_tag=None, name_tag_alpha=0.0, canvas_id="tile_pet", tooltip=None):
-    """Simplified smooth white cat head (head + ears + oval eyes + whiskers) for small sizes."""
-    s = min(w, h) / 34.0
-    hr = 9.0 * s
-    hx = w * 0.5 + pose["head_x"] * 0.45 * s
-    hy = h * 0.60 + pose["head_y"] * 0.35 * s + pose["breath"] * 0.35 * s
+def render_compact_pet(w, h, pose, species="cat", muted=False, equipped_hat=None,
+                       name_tag=None, name_tag_alpha=0.0, canvas_id="tile_pet",
+                       tooltip=None, silhouette_only=False):
+    """Simplified head-only vector species for small/pill/picker views."""
+    sp = get_species(species)
+    rig = sp.compute_rig_layout(w, h, "young", pose, compact=True)
+    alpha = sp.body_alpha(pose) if not silhouette_only else 1.0
+    col = _white_alpha(alpha)
 
     shapes = []
-    add_head_and_ears(shapes, hx, hy, hr, s, pose["ear_droop"], pose["ear_twitch"], pose["ear_twitch_side"])
-    add_face_cutouts(shapes, hx, hy, hr, s, pose)
-    _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=equipped_hat)
+    sp.draw_compact_head(shapes, rig, pose, col=col, silhouette_only=silhouette_only)
+    if not silhouette_only:
+        sp.draw_headpiece(shapes, rig, pose, equipped_hat=equipped_hat)
 
-    if not muted and pose["state"] == "love":
-        add_vector_heart(shapes, hx + hr * 0.85, hy - hr * 0.85, 3.8 * s)
-    elif not muted and pose["state"] == "sleep":
-        shapes.append(fenn.label(_r(hx + hr * 0.9), _r(hy - hr * 0.8), "z", size=max(8, int(round(8 * s))), color=WHITE, anchor="center", bold=True))
+        hx, hy, hr, s = rig["hx"], rig["hy"], rig["hr"], rig["s"]
+        if not muted and pose["state"] == "love":
+            add_vector_heart(shapes, hx + hr * 0.85, hy - hr * 0.85, 3.8 * s)
+        elif not muted and pose["state"] == "sleep":
+            shapes.append(fenn.label(_r(hx + hr * 0.9), _r(hy - hr * 0.8), "z", size=max(8, int(round(8 * s))), color=WHITE, anchor="center", bold=True))
 
     if name_tag and name_tag_alpha > 0.02:
-        add_name_tag(shapes, w, name_tag, s=s, alpha=name_tag_alpha)
+        add_name_tag(shapes, w, name_tag, s=rig["s"], alpha=name_tag_alpha)
 
     return fenn.canvas(h, shapes, width=w, id=canvas_id, tooltip=tooltip)
 
 
-def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
+def render_pet_canvas(width, height, stage, pose, species="cat", compact=False, muted=False,
                       equipped_hat=None, name_tag=None, name_tag_alpha=0.0,
-                      keys=None, canvas_id="pet_canvas", tooltip=None):
-    """Renders the smooth pure-white normal cat onto a Fenn Canvas."""
+                      keys=None, canvas_id="pet_canvas", tooltip=None,
+                      silhouette_only=False, unlock_banner=None):
+    """Renders any registered pet species through the shared rig onto a Fenn Canvas."""
     w = max(32, int(width or 104))
     h = max(32, int(height or 36))
 
     if compact:
-        return render_compact_cat(
-            w, h, pose, muted=muted, equipped_hat=equipped_hat,
+        return render_compact_pet(
+            w, h, pose, species=species, muted=muted, equipped_hat=equipped_hat,
             name_tag=name_tag, name_tag_alpha=name_tag_alpha,
-            canvas_id=canvas_id, tooltip=tooltip,
+            canvas_id=canvas_id, tooltip=tooltip, silhouette_only=silhouette_only,
         )
 
-    head_mult, body_mult = _STAGE_SCALE.get(stage, (0.98, 0.96))
-
-    # Leave clean top headroom for ears/santa cap and bottom clearance for paws
-    s = min(w / 50.0, h / 42.0)
-
-    cx = w * 0.44
-    cy = h * 0.56
-
-    curl = pose["curl"]
-    bx = cx + pose["body_x"] * s
-    by = cy + (4.2 + pose["body_y"]) * s
-
-    hx = cx + pose["head_x"] * s - curl * 1.4 * s
-    hy = cy + (-5.2 + pose["head_y"]) * s
-    hr = 7.4 * s * head_mult
-    bottom_y = by + 9.2 * s * body_mult
+    sp = get_species(species)
+    rig = sp.compute_rig_layout(w, h, stage, pose, compact=False)
+    s = rig["s"]
+    bx, by, bottom_y = rig["bx"], rig["by"], rig["bottom_y"]
+    hx, hy, hr = rig["hx"], rig["hy"], rig["hr"]
+    col = _white_alpha(sp.body_alpha(pose)) if not silhouette_only else WHITE
 
     shapes = []
-    stretch_env = pose["beh_env"] if pose.get("behavior") == "stretch" else (0.75 if pose.get("state") == "battery_full" else 0.0)
-    ear_tilt = 1.0 if pose.get("state") == "net_drop" else 0.0
+    # Shared ordered rig pipeline
+    sp.draw_tail(shapes, rig, pose, col=col, silhouette_only=silhouette_only)
+    sp.draw_body(shapes, rig, pose, col=col, silhouette_only=silhouette_only)
+    sp.draw_limbs(shapes, rig, pose, col=col, silhouette_only=silhouette_only)
+    sp.draw_head(shapes, rig, pose, col=col, silhouette_only=silhouette_only)
+    sp.draw_ears(shapes, rig, pose, col=col, silhouette_only=silhouette_only)
 
-    # 1. Long curved tail rising from the back and curling at the tip
-    add_curled_tail(
-        shapes,
-        bx + 5.6 * s * body_mult,
-        by + 4.4 * s,
-        s,
-        pose["tail_phase"],
-        pose["tail_amp"] * (1.25 if stretch_env > 0.2 else 1.0),
-        curl,
-    )
+    if silhouette_only:
+        return fenn.canvas(h, shapes, width=w, id=canvas_id, keys=keys, tooltip=tooltip)
 
-    # 2. Solid white pear-shaped body (no belly cut-outs)
-    add_pear_body(shapes, bx, by, s, body_mult, pose["breath"], curl, stretch_env=stretch_env)
+    sp.draw_face(shapes, rig, pose)
+    sp.draw_headpiece(shapes, rig, pose, equipped_hat=equipped_hat)
 
-    # 3. Back paws & tucked front paws (with groom/stretch/knock arcs)
-    add_paws(shapes, bx, bottom_y, s, curl, pose=pose, hx=hx, hy=hy)
-
-    # 4. Wide round head + clean pointed triangular ears
-    add_head_and_ears(shapes, hx, hy, hr, s, pose["ear_droop"], pose["ear_twitch"], pose["ear_twitch_side"], ear_tilt=ear_tilt)
-
-    # 5. Cut-out black facial features (#000000) — hidden when sulking facing away
-    add_face_cutouts(shapes, hx, hy, hr, s, pose)
-
-    # 6. Single optional headpiece (white santa cap on sleep; beanie on focus)
-    _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=equipped_hat)
-
-    # 7. Purr vibration lines & system reaction props
+    # Shared props & interactions
     add_purr_lines(shapes, bx, by, s, pose["phase"], pose.get("purr_intensity", 0.0))
     if pose.get("state") == "charging":
         add_charging_plug(shapes, bx, bottom_y, s)
     elif pose.get("state") == "download_done":
         add_download_package(shapes, bx, bottom_y, s, pose.get("sys_prog", 0.0))
 
-    # 8. Food/treat before pounce catch during 'eat'
     if pose.get("state") == "eat" and pose.get("eat_prog", 0.0) < 0.36:
         ek = pose.get("eat_kind", "plain")
         tx = min(w - 6.0 * s, bx + 11.5 * s)
@@ -246,15 +218,15 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
         elif ek == "plain":
             shapes.append(fenn.circle(_r(tx), _r(ty), _r(1.7 * s), fill=WHITE, stroke=BLACK, width=_thin(s)))
 
-    # 9. Knock object, yarn ball physics, & laser dot
     add_knock_object(shapes, bx, bottom_y, w, s, pose)
     add_yarn_ball(shapes, w, h, s, pose.get("play"))
     add_laser_dot(shapes, w, h, s, pose["phase"], pose.get("play"))
 
-    # 10. Floating mood overlays
-    _add_state_overlays(shapes, hx, hy, hr, s, pose, muted)
+    if unlock_banner:
+        add_confetti_burst(shapes, hx, hy, s, pose.get("unlock_prog", 0.5))
 
-    # 11. Optional transient hover name tag (top-left, fades after ~3s)
+    _add_state_overlays(shapes, hx, hy, hr, s, pose, muted, unlock_banner=unlock_banner, canvas_w=w)
+
     if name_tag and name_tag_alpha > 0.02:
         add_name_tag(shapes, w, name_tag, s=s, alpha=name_tag_alpha)
 

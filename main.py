@@ -19,11 +19,12 @@ for _stream in (sys.stdout, sys.stdin):
 
 import fenn
 import pet
-from pet.animation import PetAnimator
+from pet.animation import PetAnimator, _STATE_POSES
 from pet.mood import DEFAULT_MOOD_SCORE, check_reunion_kind, decay_mood_active, mood_label_from_score
 from pet.reactions import SystemReactionController
 from pet.render import render_pet_canvas
 from pet.shapes import name_tag_bounds
+from pet.species import SPECIES_ORDER, UNLOCK_RULES, get_species
 from pet.states import (
     DEFAULT_REACTION_TOGGLES,
     PetStateMachine,
@@ -31,6 +32,7 @@ from pet.states import (
     mood_label,
     xp_for_next_stage,
 )
+from pet.unlocks import DEFAULT_NAMES, evaluate_unlocks, get_effective_unlocked, switch_species
 from sensors import (
     DownloadsWatcher,
     GamingMonitor,
@@ -51,6 +53,19 @@ FOCUS_SECONDS = 25 * 60
 MIN_DAILY_ACTIVE_FOR_STREAK = 10.0
 NAME_TAG_DURATION = 3.0
 NAME_TAG_FADE = 0.6
+
+_PICKER_PREVIEW_POSE = {
+    **_STATE_POSES["idle"],
+    "state": "idle", "prev_state": "idle", "blend": 1.0, "phase": 0.4, "state_age": 1.0,
+    "tail_phase": 0.3, "body_x": 0.0, "head_x": 0.0, "breath": 0.2,
+    "ear_twitch": 0.0, "ear_twitch_side": 1, "cursor_x": 0.0,
+    "chomp": 0.0, "pant": 0.0, "yawn": 0.0, "mood_label": "content",
+    "facing_away": 0.0, "happy_blend": 0.0, "behavior": None,
+    "beh_prog": 0.0, "beh_env": 0.0, "eat_kind": "plain", "eat_prog": 0.0,
+    "play": None, "play_tired": False, "purr_intensity": 0.0,
+    "sys_prog": 0.0, "critical_low_bat": False, "gaming_stress": 0,
+    "unlock_banner": None, "unlock_prog": 0.0,
+}
 
 
 def _today_iso():
@@ -91,6 +106,12 @@ def _fresh_stats(name="Mochi", muted=False, toggles=None):
         "last_seen": today,
         "last_care_ts": now_ts,
         "muted": muted,
+        "species": "cat",
+        "unlocked_species": ["cat"],
+        "celebrated_unlocks": ["cat"],
+        "midnight_crossings": 0,
+        "user_named": False,
+        "debug_unlock_all": False,
         "game_processes": [],
         "toggles": dict(toggles or DEFAULT_REACTION_TOGGLES),
     }
@@ -110,10 +131,16 @@ def load_pet_state():
                 "today_date", "today_active_minutes", "last_qualified_date",
                 "current_streak", "longest_streak", "total_pets",
                 "treats_fed", "play_sessions", "last_seen", "last_care_ts", "muted",
-                "game_processes",
+                "species", "unlocked_species", "celebrated_unlocks",
+                "midnight_crossings", "debug_unlock_all", "game_processes",
             ):
                 if key in raw and raw[key] is not None:
                     base[key] = raw[key]
+            # Migrate user_named cleanly so existing custom names are never overwritten
+            if "user_named" in raw:
+                base["user_named"] = bool(raw["user_named"])
+            else:
+                base["user_named"] = bool(raw.get("name") and raw["name"] not in DEFAULT_NAMES.values())
             # Migrate legacy streak_days field if present
             if "current_streak" not in raw and raw.get("streak_days"):
                 base["current_streak"] = int(raw["streak_days"])
@@ -124,6 +151,11 @@ def load_pet_state():
                         base["toggles"][tk] = bool(raw["toggles"][tk])
     except (OSError, ValueError):
         pass
+    if base.get("species") not in SPECIES_ORDER:
+        base["species"] = "cat"
+    evaluate_unlocks(base)
+    if base["species"] not in get_effective_unlocked(base):
+        base["species"] = "cat"
     sync_derived_fields(base)
     return base
 
@@ -150,10 +182,15 @@ def save_pet_state(data):
         app.log(f"Failed to save state.json: {exc}", "warn")
 
 
-def roll_day_and_streaks(data):
+def roll_day_and_streaks(data, while_running=False):
     """Handles midnight rollovers and 10-minute active-day streak qualification."""
     today = _today_iso()
     changed = False
+
+    if while_running and runtime.get("session_date") != today:
+        runtime["session_date"] = today
+        data["midnight_crossings"] = int(data.get("midnight_crossings", 0)) + 1
+        changed = True
 
     if data.get("today_date") != today:
         data["today_date"] = today
@@ -195,7 +232,7 @@ save_pet_state(pet_data)
 
 fsm = PetStateMachine()
 sys_reactions = SystemReactionController()
-animator = PetAnimator(initial_mood=pet_data.get("mood_label", "content"))
+animator = PetAnimator(initial_mood=pet_data.get("mood_label", "content"), species=pet_data.get("species", "cat"))
 if _reunion_kind:
     animator.behaviors.trigger(_reunion_kind)
 
@@ -205,6 +242,7 @@ runtime = {
     "tile_h": 36,
     "page_w": 536,
     "page_tab": 0,  # 0=Stats, 1=Settings
+    "session_date": _today_iso(),
     "reset_armed": False,
     "state": "idle",
     "prev_state": "idle",
@@ -313,6 +351,14 @@ def _refresh_state():
     )
 
 
+def _check_unlocks():
+    new_unlocks = evaluate_unlocks(pet_data)
+    if new_unlocks:
+        sp = get_species(new_unlocks[-1])
+        animator.trigger_unlock_celebration(sp.display_name)
+        save_pet_state(pet_data)
+
+
 def _update_growth(dt_sec):
     # Cap delta to prevent sleep/hibernate jumps from inflating active minutes
     dt_capped = max(0.0, min(dt_sec, 10.0))
@@ -339,8 +385,9 @@ def _update_growth(dt_sec):
             runtime["active_xp_bucket"] -= gained
             pet_data["xp"] = int(pet_data.get("xp", 0)) + gained
 
-    roll_day_and_streaks(pet_data)
+    roll_day_and_streaks(pet_data, while_running=True)
     sync_derived_fields(pet_data, state=runtime["state"])
+    _check_unlocks()
 
     # Persist every 60 seconds
     if time.monotonic() - runtime["last_save_ts"] >= 60.0:
@@ -371,10 +418,11 @@ def build_tile_view(pose):
     tip = f"{name} · {stage.title()} · {mood} — Click cat to pet, click tag/stats icon for stats"
 
     cat_can = render_pet_canvas(
-        can_w, can_h, stage, pose, compact=compact,
-        muted=pet_data["muted"],
+        can_w, can_h, stage, pose, species=pet_data.get("species", "cat"),
+        compact=compact, muted=pet_data["muted"],
         name_tag=name if tag_alpha > 0.02 else None,
         name_tag_alpha=tag_alpha,
+        unlock_banner=pose.get("unlock_banner"),
         canvas_id="tile_pet", tooltip=tip,
     )
 
@@ -417,9 +465,10 @@ def build_page_view(pose):
 
     can_w = max(240, int(runtime["page_w"]) - 32)
     cat_can = render_pet_canvas(
-        can_w, 120, stage, pose, compact=False,
-        muted=pet_data["muted"], keys=True, canvas_id="page_pet",
-        tooltip=f"Click cat to pet, flick yarn ball, or hold Space/P (purr) or L (laser)!",
+        can_w, 120, stage, pose, species=pet_data.get("species", "cat"),
+        compact=False, muted=pet_data["muted"], keys=True, canvas_id="page_pet",
+        unlock_banner=pose.get("unlock_banner"),
+        tooltip="Click pet to pet, flick yarn ball, or hold Space/P (purr) or L (laser)!",
     )
 
     if runtime["focus_active"]:
@@ -448,10 +497,11 @@ def build_page_view(pose):
 
     if runtime["page_tab"] == 0:
         lasting_mood = f"{pet_data.get('mood_label', 'content').title()} ({int(round(pet_data.get('mood_score', DEFAULT_MOOD_SCORE)))})"
+        sp_name = get_species(pet_data.get("species", "cat")).display_name
         stats_card = fenn.card([
             fenn.row([
                 fenn.text(name, size="title", color="white", bold=True),
-                fenn.text(f"· {stage.title()}", size="body", color="dim"),
+                fenn.text(f"· {sp_name} · {stage.title()}", size="body", color="dim"),
                 fenn.spacer(),
                 fenn.text(f"{mood} · {lasting_mood}", size="small", color="white"),
             ], gap=4, align="center"),
@@ -508,6 +558,47 @@ def build_page_view(pose):
         body.extend([stats_card, reset_row])
 
     else:
+        effective_unlocked = set(get_effective_unlocked(pet_data))
+        cur_species = pet_data.get("species", "cat")
+        picker_items = []
+        for sid in SPECIES_ORDER:
+            sp = get_species(sid)
+            is_unlocked = sid in effective_unlocked
+            is_active = (sid == cur_species)
+            if is_unlocked:
+                prev = render_pet_canvas(
+                    44, 42, "young", _PICKER_PREVIEW_POSE,
+                    species=sid, compact=False, muted=True,
+                    canvas_id=f"pick:{sid}", tooltip=f"Switch to {sp.display_name}",
+                )
+                picker_items.append(fenn.column([
+                    prev,
+                    fenn.button(f"pick:{sid}", label="Active" if is_active else sp.display_name, primary=is_active),
+                ], gap=2, align="center"))
+            else:
+                prev = render_pet_canvas(
+                    44, 42, "young", _PICKER_PREVIEW_POSE,
+                    species=sid, compact=False, silhouette_only=True,
+                    tooltip=f"Locked: {UNLOCK_RULES[sid]['label']}",
+                )
+                picker_items.append(fenn.column([
+                    prev,
+                    fenn.row([
+                        fenn.icon("lock", size=12, color="dim"),
+                        fenn.text(sp.display_name, size="small", color="white", bold=True),
+                    ], gap=2, align="center"),
+                    fenn.text(UNLOCK_RULES[sid]["label"], size="small", color="faint", wrap=True),
+                ], gap=2, align="center"))
+
+        species_card = fenn.card([
+            fenn.row([
+                fenn.text("Species", color="white", bold=True),
+                fenn.spacer(),
+                fenn.text(f"{len(effective_unlocked)}/{len(SPECIES_ORDER)} unlocked", size="small", color="dim"),
+            ], align="center"),
+            fenn.grid(5, picker_items, gap=6),
+        ], padding=10, gap=6)
+
         toggles = pet_data["toggles"]
         toggle_items = [
             ("sleep", "Sleep (idle 5m)"),
@@ -563,9 +654,10 @@ def build_page_view(pose):
                 fenn.button("dbg_ctx:gaming0", label="Gaming"),
                 fenn.button("dbg_ctx:gaming2", label="Game Lag"),
                 fenn.button("dbg_ctx:clear", label="End Ctx"),
+                fenn.button("dbg_unlock_all", label="Relock" if pet_data.get("debug_unlock_all") else "Unlock All"),
             ], gap=4),
         ], padding=8, gap=6)
-        body.extend([settings_card, debug_card])
+        body.extend([species_card, settings_card, debug_card])
 
     actions = [
         {"id": "tab_stats", "icon": "chart-bar", "tooltip": "Stats"},
@@ -762,6 +854,12 @@ def on_event(msg):
             dx = -0.06 if key in ("Left", "A") else (0.06 if key in ("Right", "D") else 0.0)
             dy = -0.06 if key in ("Up", "W") else (0.06 if key in ("Down", "S") else 0.0)
             animator.play.pulse_laser(animator.play.lx + dx, animator.play.ly + dy)
+        elif key == "U":
+            pet_data["debug_unlock_all"] = not pet_data.get("debug_unlock_all", False)
+            if not pet_data["debug_unlock_all"] and pet_data.get("species") not in get_effective_unlocked(pet_data):
+                switch_species(pet_data, "cat")
+                animator.set_species("cat")
+            save_pet_state(pet_data)
         _refresh_state()
         draw(force_page=app.page_open)
         return
@@ -850,6 +948,21 @@ def on_event(msg):
             runtime["debug_ctx"] = None
             runtime["debug_ctx_until"] = 0.0
         _refresh_state()
+    elif eid.startswith("pick:") and kind == "click":
+        sid = eid.split(":", 1)[1]
+        if switch_species(pet_data, sid):
+            runtime["name_draft"] = None
+            animator.set_species(sid)
+            _refresh_state()
+            save_pet_state(pet_data)
+    elif eid == "dbg_unlock_all" and kind == "click":
+        pet_data["debug_unlock_all"] = not pet_data.get("debug_unlock_all", False)
+        if not pet_data["debug_unlock_all"] and pet_data.get("species") not in get_effective_unlocked(pet_data):
+            switch_species(pet_data, "cat")
+            runtime["name_draft"] = None
+            animator.set_species("cat")
+        _refresh_state()
+        save_pet_state(pet_data)
     elif eid == "act_mute" and kind == "click":
         pet_data["muted"] = not pet_data.get("muted", False)
         save_pet_state(pet_data)
@@ -859,10 +972,20 @@ def on_event(msg):
         runtime["reset_armed"] = False
     elif eid == "act_reset_confirm" and kind == "click":
         keep_name = pet_data.get("name") or "Mochi"
+        keep_user_named = bool(pet_data.get("user_named", False))
         keep_muted = bool(pet_data.get("muted", False))
         keep_toggles = dict(pet_data.get("toggles", DEFAULT_REACTION_TOGGLES))
+        keep_species = pet_data.get("species", "cat")
+        keep_unlocked = list(pet_data.get("unlocked_species", ["cat"]))
+        keep_celeb = list(pet_data.get("celebrated_unlocks", ["cat"]))
+        keep_dbg_all = bool(pet_data.get("debug_unlock_all", False))
         pet_data.clear()
         pet_data.update(_fresh_stats(name=keep_name, muted=keep_muted, toggles=keep_toggles))
+        pet_data["user_named"] = keep_user_named
+        pet_data["species"] = keep_species
+        pet_data["unlocked_species"] = keep_unlocked
+        pet_data["celebrated_unlocks"] = keep_celeb
+        pet_data["debug_unlock_all"] = keep_dbg_all
         runtime["focus_active"] = False
         runtime["reset_armed"] = False
         runtime["active_xp_bucket"] = 0.0
@@ -875,6 +998,7 @@ def on_event(msg):
         cleaned = raw_val.strip()[:18]
         if cleaned:
             pet_data["name"] = cleaned
+            pet_data["user_named"] = True
             if kind == "submit":
                 runtime["name_draft"] = None
                 save_pet_state(pet_data)
@@ -912,6 +1036,7 @@ def on_files(msg):
         else:
             dur = 2.6  # full: belly rub & refuse
         fsm.trigger("eat", duration=dur)
+        _check_unlocks()
         _refresh_state()
         save_pet_state(pet_data)
         draw(force_page=app.page_open)

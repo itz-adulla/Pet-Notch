@@ -136,7 +136,7 @@ def add_pear_body(shapes, bx, by, s, stage_scale, breath, curl, stretch_env=0.0)
     ], fill=WHITE))
 
 
-def add_paws(shapes, bx, bottom_y, s, curl, pose=None, hx=0.0, hy=0.0):
+def add_paws(shapes, bx, bottom_y, s, curl, pose=None, hx=0.0, hy=0.0, silhouette_only=False):
     """Tucked front paws + back ovals + smooth behavior arcs (groom, stretch, knock)."""
     thin = _thin(s)
     pose = pose or {}
@@ -232,14 +232,14 @@ def add_paws(shapes, bx, bottom_y, s, curl, pose=None, hx=0.0, hy=0.0):
             ], color=WHITE, width=_r(pw * 1.25)))
 
         shapes.append(fenn.circle(_r(fx), _r(py), _r(pw), fill=WHITE))
-        if not custom_right or side == -1:
+        if not silhouette_only and (not custom_right or side == -1):
             if stretch_env < 0.2:
                 shapes.append(fenn.line([
                     [_r(fx + side * pw * 0.92), _r(top_y)],
                     [_r(fx + side * pw * 0.92), _r(paw_y + pw * 0.3)],
                 ], color=BLACK, width=sep_w))
 
-    if not custom_right and stretch_env < 0.2:
+    if not silhouette_only and not custom_right and stretch_env < 0.2:
         shapes.append(fenn.line([
             [_r(bx), _r(top_y + 0.4 * s)],
             [_r(bx), _r(paw_y + pw * 0.85)],
@@ -393,15 +393,16 @@ def add_speech_bubble(shapes, bx, by, label_txt, s, alpha=1.0):
     w_col = _white_alpha(alpha)
     b_col = _black_alpha(alpha)
     thin = _thin(s)
-    if label_txt == "quiet":
-        bw = 13.8 * s
+    if len(label_txt) > 3:
+        bw = max(13.8, len(label_txt) * 3.1 + 3.0) * s
     elif label_txt == "...":
         bw = 8.4 * s
     else:
         bw = 6.6 * s
     bh = 6.2 * s
+    f_sz = max(7, int(round((6.0 if len(label_txt) > 5 else 7.5) * s)))
     shapes.append(fenn.rect(_r(bx - bw * 0.5), _r(by - bh * 0.5), _r(bw), _r(bh), radius=_r(2.4 * s), fill=w_col, stroke=b_col, width=thin))
-    shapes.append(fenn.label(_r(bx), _r(by), label_txt, size=max(7, int(round((6.6 if label_txt == "quiet" else 7.5) * s))), color=b_col, anchor="center", bold=True))
+    shapes.append(fenn.label(_r(bx), _r(by), label_txt, size=f_sz, color=b_col, anchor="center", bold=True))
 
 
 def add_download_package(shapes, bx, bottom_y, s, prog):
@@ -462,7 +463,7 @@ def add_head_and_ears(shapes, hx, hy, hr, s, ear_droop, ear_twitch, twitch_side,
         ], fill=WHITE))
 
 
-def add_santa_cap(shapes, hx, hy, hr, s, settle, breath):
+def add_santa_cap(shapes, hx, hy, hr, s, settle, breath, brim_mult=0.74, cap_scale=1.0):
     """White santa cap for sleep ONLY: fluffy brim, drooping cone, pom-pom, thin black lines."""
     if settle <= 0.02:
         return
@@ -470,16 +471,16 @@ def add_santa_cap(shapes, hx, hy, hr, s, settle, breath):
     thin = _thin(s)
     # Smooth ease-in settle slides down gently by ~3*s on entry, plus gentle breathing sway
     drop_off = (1.0 - settle) * 3.0 * s
-    sway = breath * 0.55 * s
+    sway = breath * 0.55 * s * cap_scale
 
-    brim_y = hy - hr * 0.74 - drop_off
-    cone_w = hr * 0.44
+    brim_y = hy - hr * brim_mult - drop_off
+    cone_w = hr * 0.44 * cap_scale
     brim_half = cone_w * 1.18
-    brim_r = 1.45 * s
+    brim_r = 1.45 * s * (0.75 + 0.25 * cap_scale)
 
     # 1. Soft white cone drooping to the right side between the ears (sways slightly)
-    tip_x = hx + hr * 0.96 + sway
-    tip_y = brim_y - 5.4 * s + sway * 0.35
+    tip_x = hx + hr * 0.96 * cap_scale + sway
+    tip_y = brim_y - 5.4 * s * (0.8 + 0.2 * cap_scale) + sway * 0.35
     l_base = (hx - cone_w, brim_y - brim_r * 0.65)
     r_base = (hx + cone_w, brim_y - brim_r * 0.65)
 
@@ -506,27 +507,28 @@ def add_santa_cap(shapes, hx, hy, hr, s, settle, breath):
     ], color=BLACK, width=thin))
 
     # 3. Round white pom-pom at tip with thin black outline
-    shapes.append(fenn.circle(_r(tip_x), _r(tip_y), _r(1.45 * s), fill=WHITE, stroke=BLACK, width=thin))
+    shapes.append(fenn.circle(_r(tip_x), _r(tip_y), _r(1.45 * s * (0.75 + 0.25 * cap_scale)), fill=WHITE, stroke=BLACK, width=thin))
 
 
-def add_gaming_headset(shapes, hx, hy, hr, s):
+def add_gaming_headset(shapes, hx, hy, hr, s, arc_span=(-58, 42)):
     """Small white gaming headset: band between ears, one ear cup, and mic boom."""
     thin = _thin(s)
     band_w = max(1.4, 1.75 * s)
     outer_w = _r(band_w + thin * 1.8)
     inner_w = _r(band_w)
 
-    # Headband arc over crown between ears (-44..44 deg), angled down slightly toward left ear cup
+    # Headband arc over crown between ears, angled down slightly toward left ear cup
     arc_cy = hy + hr * 0.04
     arc_r = hr * 1.01
-    shapes.append(fenn.arc(_r(hx), _r(arc_cy), _r(arc_r), -58, 42, color=BLACK, width=outer_w))
-    shapes.append(fenn.arc(_r(hx), _r(arc_cy), _r(arc_r), -58, 42, color=WHITE, width=inner_w))
+    a0, a1 = arc_span
+    shapes.append(fenn.arc(_r(hx), _r(arc_cy), _r(arc_r), a0, a1, color=BLACK, width=outer_w))
+    shapes.append(fenn.arc(_r(hx), _r(arc_cy), _r(arc_r), a0, a1, color=WHITE, width=inner_w))
 
     # Connect band down smoothly on left cheek to ear cup
     cup_x = hx - hr * 0.94
     cup_y = hy + hr * 0.08
-    band_l_x = hx - arc_r * math.sin(math.radians(58))
-    band_l_y = arc_cy - arc_r * math.cos(math.radians(58))
+    band_l_x = hx - arc_r * math.sin(math.radians(abs(a0)))
+    band_l_y = arc_cy - arc_r * math.cos(math.radians(abs(a0)))
     shapes.append(fenn.line([[_r(band_l_x), _r(band_l_y)], [_r(cup_x), _r(cup_y)]], color=BLACK, width=outer_w))
     shapes.append(fenn.line([[_r(band_l_x), _r(band_l_y)], [_r(cup_x), _r(cup_y)]], color=WHITE, width=inner_w))
 
@@ -554,11 +556,11 @@ def add_gaming_headset(shapes, hx, hy, hr, s):
     shapes.append(fenn.line([[_r(cup_x - 0.4 * s), _r(cup_y - 0.85 * s)], [_r(cup_x - 0.4 * s), _r(cup_y + 0.85 * s)]], color=BLACK, width=thin))
 
 
-def add_focus_beanie(shapes, hx, hy, hr, s):
+def add_focus_beanie(shapes, hx, hy, hr, s, brim_mult=0.76, cap_scale=1.0):
     """Simple small beanie sitting cleanly between the ears for focus state."""
     thin = _thin(s)
-    brim_y = hy - hr * 0.76
-    dome_r = hr * 0.42
+    brim_y = hy - hr * brim_mult
+    dome_r = hr * 0.42 * cap_scale
     shapes.append(fenn.circle(_r(hx), _r(brim_y - dome_r * 0.15), _r(dome_r), fill=WHITE, stroke=BLACK, width=thin))
     brim_w = dome_r * 2.05
     shapes.append(fenn.line([
