@@ -1,4 +1,4 @@
-"""Pet growth stages, XP rules, and state machine with priority order."""
+"""Pet growth stages, XP rules, and state machine."""
 
 import datetime as dt
 import time
@@ -6,8 +6,6 @@ import time
 ALL_STATES = (
     "idle",
     "sleep",
-    "meeting",
-    "gaming",
     "wake",
     "dance",
     "hot",
@@ -17,11 +15,6 @@ ALL_STATES = (
     "night",
     "eat",
     "sad",
-    "charging",
-    "battery_full",
-    "net_drop",
-    "net_reconnect",
-    "download_done",
 )
 
 STAGE_THRESHOLDS = (
@@ -32,15 +25,12 @@ STAGE_THRESHOLDS = (
 
 DEFAULT_REACTION_TOGGLES = {
     "sleep": True,
-    "meeting": True,
-    "gaming": True,
     "dance": True,
     "hot": True,
     "focus": True,
     "tired": True,
     "night": True,
     "eat": True,
-    "downloads": True,
     "window_focus": True,
 }
 
@@ -48,8 +38,6 @@ DEFAULT_REACTION_TOGGLES = {
 MOOD_LABELS = {
     "idle": "Chill",
     "sleep": "Sleeping",
-    "meeting": "In Meeting",
-    "gaming": "Gaming",
     "wake": "Perky",
     "dance": "Vibing",
     "hot": "Overheating",
@@ -59,11 +47,6 @@ MOOD_LABELS = {
     "night": "Late Night",
     "eat": "Snack Time",
     "sad": "Misses You",
-    "charging": "Charging",
-    "battery_full": "Charged!",
-    "net_drop": "Offline?",
-    "net_reconnect": "Back Online!",
-    "download_done": "Delivered!",
 }
 
 
@@ -91,7 +74,7 @@ def xp_for_next_stage(xp):
 
 
 class PetStateMachine:
-    """Evaluates current pet state: sleep > meeting > system reactions > gaming > other states."""
+    """Evaluates current pet state from PC sensors, transient reactions, and toggles."""
 
     def __init__(self):
         self.transient_state = None
@@ -103,11 +86,22 @@ class PetStateMachine:
         self.transient_state = state
         self.transient_until = time.monotonic() + duration
 
-    def evaluate(self, sensors_data, toggles, focus_active=False, ignored_days=0.0, sys_reaction=None):
+    def evaluate(self, sensors_data, toggles, focus_active=False, ignored_days=0.0):
         now = time.monotonic()
-        idle_sec = float(sensors_data.get("idle_seconds", 0.0))
 
-        # 1. Highest priority: sleep (idle 5+ minutes) — santa cap overrides all
+        if self.transient_state and now < self.transient_until:
+            return self.transient_state
+        self.transient_state = None
+
+        idle_sec = float(sensors_data.get("idle_seconds", 0.0))
+        cpu = float(sensors_data.get("cpu_percent", 0.0))
+        bat = sensors_data.get("battery_percent")
+        plugged = bool(sensors_data.get("plugged_in", True))
+        media_playing = bool(sensors_data.get("media_playing", False))
+        is_coding = bool(sensors_data.get("is_coding", False))
+        hour = dt.datetime.now().hour
+
+        # 1. Idle 5+ minutes -> sleep; returning from sleep -> wake
         if toggles.get("sleep", True):
             if idle_sec >= 300.0:
                 self.was_sleeping = True
@@ -117,39 +111,11 @@ class PetStateMachine:
                 self.trigger("wake", duration=3.5)
                 return "wake"
 
-        # 2. Meeting mode (mic active or conferencing app/tab running)
-        if toggles.get("meeting", True) and sensors_data.get("is_meeting"):
-            return "meeting"
-
-        # 3. Explicit transient interactions (love, eat, wake, debug idle)
-        if self.transient_state and now < self.transient_until:
-            return self.transient_state
-        self.transient_state = None
-
-        # 4. Temporary system reactions (charging, battery_full, net_drop, net_reconnect, download_done)
-        if sys_reaction:
-            return sys_reaction
-
-        # 5. Gaming mode (known game, fullscreen app, or sustained high GPU load)
-        if toggles.get("gaming", True) and sensors_data.get("is_gaming"):
-            return "gaming"
-
-        cpu = float(sensors_data.get("cpu_percent", 0.0))
-        bat = sensors_data.get("battery_percent")
-        plugged = bool(sensors_data.get("plugged_in", True))
-        media_playing = bool(sensors_data.get("media_playing", False))
-        is_coding = bool(sensors_data.get("is_coding", False))
-        hour = dt.datetime.now().hour
-
-        # 6. Low battery (< 20% and unplugged) -> tired (shaking at <= 10%)
-        if toggles.get("tired", True) and bat is not None and not plugged and bat < 20:
-            return "tired"
-
-        # 6. Music / media playing -> dance
+        # 2. Music / media playing -> dance
         if toggles.get("dance", True) and media_playing:
             return "dance"
 
-        # 7. CPU sustained > 85% -> hot
+        # 3. CPU sustained > 85% -> hot
         if toggles.get("hot", True) and cpu >= 85.0:
             if self.hot_since == 0.0:
                 self.hot_since = now
@@ -158,16 +124,20 @@ class PetStateMachine:
         else:
             self.hot_since = 0.0
 
-        # 8. Focus session running (manual timer or optional IDE window)
+        # 4. Focus session running (manual timer or optional IDE window)
         if toggles.get("focus", True):
             if focus_active or (toggles.get("window_focus", True) and is_coding):
                 return "focus"
 
-        # 9. Late night (1am - 5am) -> night
+        # 5. Low battery (< 20% and unplugged) -> tired
+        if toggles.get("tired", True) and bat is not None and not plugged and bat < 20:
+            return "tired"
+
+        # 6. Late night (1am - 5am) -> night
         if toggles.get("night", True) and 1 <= hour < 5:
             return "night"
 
-        # 10. Gentle sleepy/sad mood if ignored for multiple days
+        # 7. Gentle sleepy/sad mood if ignored for multiple days (never dies)
         if ignored_days >= 3.0:
             return "sad"
 
