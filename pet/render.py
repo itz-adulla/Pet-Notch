@@ -195,20 +195,13 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     ab = pose.get("purr_intensity", 0.0)
     if species == "cat":
         add_purr_lines(shapes, hx, hy, hr, s, pose["phase"], ab)
-    elif ab > 0.25:
-        if species == "penguin":
-            # Crisp white snow/ice trail dots behind the belly-sliding penguin
-            dir_x = -1.0 if math.cos(pose["phase"] * 4.5) >= 0 else 1.0
-            for i in range(3):
-                ix = bx + dir_x * (9.5 + i * 2.8) * s
-                iy = bottom_y - (0.9 + (i % 2) * 0.8) * s
-                shapes.append(fenn.circle(_r(ix), _r(iy), _r(max(0.55, (1.15 - i * 0.25) * s)), fill=_white_alpha(ab * (0.9 - i * 0.2))))
-        elif not muted and species == "dog":
-            bw = max(8.2, 4 * 2.5 + 3.0) * s
-            add_speech_bubble(shapes, hx + hr + bw * 0.5 + 2.4 * s, hy - 5.0 * s, "woof", s, alpha=ab)
-        elif not muted and species == "ghost":
-            bw = max(8.2, 4 * 2.5 + 3.0) * s
-            add_speech_bubble(shapes, hx + hr + bw * 0.5 + 2.4 * s, hy_hat - 5.0 * s, "boo!", s, alpha=ab)
+    elif ab > 0.25 and species == "penguin":
+        # Crisp white snow/ice trail dots behind the belly-sliding penguin
+        dir_x = -1.0 if math.cos(pose["phase"] * 4.5) >= 0 else 1.0
+        for i in range(3):
+            ix = bx + dir_x * (9.5 + i * 2.8) * s
+            iy = bottom_y - (0.9 + (i % 2) * 0.8) * s
+            shapes.append(fenn.circle(_r(ix), _r(iy), _r(max(0.55, (1.15 - i * 0.25) * s)), fill=_white_alpha(ab * (0.9 - i * 0.2))))
     if pose.get("state") == "charging":
         add_charging_plug(shapes, bx, bottom_y, s)
     if pose.get("state") == "eat" and pose.get("eat_prog", 0.0) < 0.35:
