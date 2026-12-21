@@ -126,9 +126,31 @@ def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted):
         shapes.append(fenn.label(_r(hx + hr + 4.5 * s), _r(hy - 4.0 * s), "?", size=max(9, int(round(10 * s))), color=WHITE, anchor="center", bold=True))
 
 
+def _invert_hex(col):
+    """Swaps pure white/black hex colors (preserving alpha) for light theme."""
+    if not isinstance(col, str):
+        return col
+    u = col.upper()
+    if u.startswith("#FFFFFF"):
+        return "#000000" + u[7:]
+    if u.startswith("#000000"):
+        return "#FFFFFF" + u[7:]
+    return col
+
+
+def _apply_theme(shapes, dark=True):
+    if dark:
+        return shapes
+    for sh in shapes:
+        for key in ("fill", "stroke", "color"):
+            if key in sh:
+                sh[key] = _invert_hex(sh[key])
+    return shapes
+
+
 def render_compact_cat(w, h, pose, muted=False, equipped_hat=None,
                        name_tag=None, name_tag_alpha=0.0, canvas_id="tile_pet", tooltip=None,
-                       species="cat"):
+                       species="cat", dark=True):
     """Simplified smooth white pet head for small/compact notch sizes."""
     s = min(w, h) / 34.0
     hr = 9.0 * s
@@ -148,13 +170,14 @@ def render_compact_cat(w, h, pose, muted=False, equipped_hat=None,
     if name_tag and name_tag_alpha > 0.02:
         add_name_tag(shapes, w, name_tag, s=s, alpha=name_tag_alpha)
 
+    _apply_theme(shapes, dark=dark)
     return fenn.canvas(h, shapes, width=w, id=canvas_id, tooltip=tooltip)
 
 
 def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
                       equipped_hat=None, name_tag=None, name_tag_alpha=0.0,
-                      canvas_id="pet_canvas", tooltip=None, species="cat"):
-    """Renders the smooth pure-white pet onto a Fenn Canvas."""
+                      canvas_id="pet_canvas", tooltip=None, species="cat", dark=True):
+    """Renders the smooth pure-white (or pure-black in light mode) pet onto a Fenn Canvas."""
     w = max(32, int(width or 104))
     h = max(32, int(height or 36))
 
@@ -162,7 +185,7 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
         return render_compact_cat(
             w, h, pose, muted=muted, equipped_hat=equipped_hat,
             name_tag=name_tag, name_tag_alpha=name_tag_alpha,
-            canvas_id=canvas_id, tooltip=tooltip, species=species,
+            canvas_id=canvas_id, tooltip=tooltip, species=species, dark=dark,
         )
 
     head_mult, body_mult = _STAGE_SCALE.get(stage, (0.98, 0.96))
@@ -220,4 +243,5 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     if name_tag and name_tag_alpha > 0.02:
         add_name_tag(shapes, w, name_tag, s=s, alpha=name_tag_alpha)
 
+    _apply_theme(shapes, dark=dark)
     return fenn.canvas(h, shapes, width=w, id=canvas_id, tooltip=tooltip)

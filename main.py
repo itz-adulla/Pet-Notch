@@ -454,13 +454,14 @@ def build_tile_view(pose):
     tag_alpha = _name_tag_alpha()
     tip = f"{sp_label} · {stage.title()} · {mood} — Click to pet, click tag/stats icon for stats"
 
+    fg = "white" if app.dark else "black"
     cat_can = render_pet_canvas(
         can_w, can_h, stage, pose, compact=compact,
         muted=pet_data["muted"],
         name_tag=sp_label if tag_alpha > 0.02 else None,
         name_tag_alpha=tag_alpha,
         canvas_id="tile_pet", tooltip=tip,
-        species=cur_sp,
+        species=cur_sp, dark=app.dark,
     )
 
     if sz == "small":
@@ -472,9 +473,9 @@ def build_tile_view(pose):
         xp_frac = 1.0 if next_xp == floor_xp else max(0.0, min(1.0, (xp - floor_xp) / (next_xp - floor_xp)))
         return fenn.column([
             cat_can,
-            fenn.progress(xp_frac, color="white"),
+            fenn.progress(xp_frac, color=fg),
             fenn.row([
-                fenn.text(sp_label, size="small", color="white", bold=True),
+                fenn.text(sp_label, size="small", color=fg, bold=True),
                 fenn.text(f"· {stage.title()}", size="small", color="faint"),
                 fenn.spacer(),
                 fenn.button("open_stats", icon="chart-bar", tooltip="View Stats & Settings"),
@@ -517,12 +518,13 @@ def build_page_view(pose):
     sp_meta = SPECIES_CATALOG.get(cur_sp, SPECIES_CATALOG["cat"])
     sp_label = sp_meta["label"]
     name = pet_data.get("name") or sp_label
+    fg = "white" if app.dark else "black"
     can_w = max(240, int(runtime["page_w"]) - 52)
     cat_can = render_pet_canvas(
         can_w, PAGE_CANVAS_H, stage, pose, compact=False,
         muted=pet_data["muted"], canvas_id="page_pet",
         tooltip=f"Click {name} to pet (double-click for {sp_meta['ability_label'].lower()}), flick yarn ball, or drop a file!",
-        species=cur_sp,
+        species=cur_sp, dark=app.dark,
     )
 
     if runtime["focus_active"]:
@@ -542,18 +544,18 @@ def build_page_view(pose):
 
     hero_children = [
         fenn.row([
-            fenn.text(name, size="title", color="white", bold=True),
+            fenn.text(name, size="title", color=fg, bold=True),
             fenn.text(f"· {stage.title()} · {sp_label}", size="small", color="dim"),
             fenn.spacer(),
             fenn.text(pulse_str, size="small", color="faint", mono=True),
-            fenn.icon(m_icon, size=13, color="white"),
-            fenn.text(mood, size="small", color="white"),
+            fenn.icon(m_icon, size=13, color=fg),
+            fenn.text(mood, size="small", color=fg),
         ], gap=4, align="center"),
     ]
     if time.monotonic() < runtime.get("unlock_banner_until", 0.0) and runtime.get("unlock_banner"):
         hero_children.append(fenn.row([
-            fenn.icon("sparkle", size=12, color="white"),
-            fenn.text(runtime["unlock_banner"], size="small", color="white", bold=True),
+            fenn.icon("sparkle", size=12, color=fg),
+            fenn.text(runtime["unlock_banner"], size="small", color=fg, bold=True),
             fenn.spacer(),
         ], gap=4, align="center"))
     if runtime.get("preview_costume"):
@@ -615,18 +617,18 @@ def build_page_view(pose):
     if runtime["page_tab"] == 0:
         metrics_row = fenn.grid(3, [
             fenn.card([
-                fenn.row([fenn.icon("flame", size=13, color="white"), fenn.text("Streak", size="small", color="dim")], gap=4, align="center"),
-                fenn.text(f"{cur_streak} d", size="title", color="white", bold=True, mono=True),
+                fenn.row([fenn.icon("flame", size=13, color=fg), fenn.text("Streak", size="small", color="dim")], gap=4, align="center"),
+                fenn.text(f"{cur_streak} d", size="title", color=fg, bold=True, mono=True),
                 fenn.text(f"Best {best_streak} d", size="small", color="faint"),
             ], padding=8, gap=2),
             fenn.card([
-                fenn.row([fenn.icon("clock", size=13, color="white"), fenn.text("Focus Time", size="small", color="dim")], gap=4, align="center"),
-                fenn.text(f"{focus_hours:.1f} h", size="title", color="white", bold=True, mono=True),
+                fenn.row([fenn.icon("clock", size=13, color=fg), fenn.text("Focus Time", size="small", color="dim")], gap=4, align="center"),
+                fenn.text(f"{focus_hours:.1f} h", size="title", color=fg, bold=True, mono=True),
                 fenn.text(f"{int(focus_mins)} min", size="small", color="faint"),
             ], padding=8, gap=2),
             fenn.card([
-                fenn.row([fenn.icon("calendar", size=13, color="white"), fenn.text("Age", size="small", color="dim")], gap=4, align="center"),
-                fenn.text(f"{age_days} d", size="title", color="white", bold=True, mono=True),
+                fenn.row([fenn.icon("calendar", size=13, color=fg), fenn.text("Age", size="small", color="dim")], gap=4, align="center"),
+                fenn.text(f"{age_days} d", size="title", color=fg, bold=True, mono=True),
                 fenn.text(f"Born {birth_date}", size="small", color="faint"),
             ], padding=8, gap=2),
         ], gap=6)
@@ -636,7 +638,7 @@ def build_page_view(pose):
 
         if runtime["reset_armed"]:
             care_footer = fenn.row([
-                fenn.text("Reset all stats and age?", size="small", color="white"),
+                fenn.text("Reset all stats and age?", size="small", color=fg),
                 fenn.spacer(),
                 fenn.button("act_reset_cancel", label="Cancel"),
                 fenn.button("act_reset_confirm", label="Confirm Reset", icon="trash"),
@@ -645,13 +647,13 @@ def build_page_view(pose):
             copied_now = time.monotonic() < runtime.get("copied_until", 0.0)
             care_footer = fenn.row([
                 fenn.icon("heart", size=12, color="dim"),
-                fenn.text(f"{int(pet_data.get('total_pets', 0))}", size="small", color="white", mono=True),
+                fenn.text(f"{int(pet_data.get('total_pets', 0))}", size="small", color=fg, mono=True),
                 fenn.text("pets", size="small", color="faint"),
                 fenn.icon("cookie", size=12, color="dim"),
-                fenn.text(f"{int(pet_data.get('treats_fed', 0))}", size="small", color="white", mono=True),
+                fenn.text(f"{int(pet_data.get('treats_fed', 0))}", size="small", color=fg, mono=True),
                 fenn.text("treats", size="small", color="faint"),
                 fenn.icon("sparkle", size=12, color="dim"),
-                fenn.text(f"{int(pet_data.get('play_sessions', 0))}", size="small", color="white", mono=True),
+                fenn.text(f"{int(pet_data.get('play_sessions', 0))}", size="small", color=fg, mono=True),
                 fenn.text("play", size="small", color="faint"),
                 fenn.spacer(),
                 fenn.button("act_copy", label="Copied!" if copied_now else "Share", icon="copy"),
@@ -660,17 +662,17 @@ def build_page_view(pose):
 
         progress_card = fenn.card([
             fenn.row([
-                fenn.text(f"Growth · {stage.title()}", size="small", color="white", bold=True),
+                fenn.text(f"Growth · {stage.title()}", size="small", color=fg, bold=True),
                 fenn.spacer(),
                 fenn.text(xp_text, size="small", color="dim", mono=True),
             ], align="center"),
-            fenn.progress(xp_frac, color="white"),
+            fenn.progress(xp_frac, color=fg),
             fenn.row([
                 fenn.text("Daily 10m Streak Goal", size="small", color="dim"),
                 fenn.spacer(),
-                fenn.text(goal_text, size="small", color="white" if today_m >= MIN_DAILY_ACTIVE_FOR_STREAK else "dim", mono=True),
+                fenn.text(goal_text, size="small", color=fg if today_m >= MIN_DAILY_ACTIVE_FOR_STREAK else "dim", mono=True),
             ], align="center"),
-            fenn.progress(today_frac, color="white"),
+            fenn.progress(today_frac, color=fg),
             fenn.divider(),
             care_footer,
         ], padding=9, gap=5)
@@ -712,7 +714,7 @@ def build_page_view(pose):
             ))
         id_children = [
             fenn.row([
-                fenn.text("Pet Name", color="white", bold=True),
+                fenn.text("Pet Name", color=fg, bold=True),
                 fenn.text_input("pet_name", value=input_name, hint="Pet name...", width=155, live=True),
                 fenn.spacer(),
                 fenn.text("Focus", size="small", color="dim"),
@@ -726,7 +728,7 @@ def build_page_view(pose):
             fenn.row([
                 fenn.text("Costume", size="small", color="dim"),
                 fenn.button("costume_prev", icon="caret-left", tooltip="Previous monthly costume"),
-                fenn.text(prev_lbl, size="small", color="white", bold=bool(prev_cid)),
+                fenn.text(prev_lbl, size="small", color=fg, bold=bool(prev_cid)),
                 fenn.button("costume_next", icon="caret-right", tooltip="Next monthly costume"),
                 fenn.spacer(),
                 fenn.button("costume_auto", label="Auto", primary=(prev_cid is None), tooltip="Use calendar ±5 days"),
@@ -735,7 +737,7 @@ def build_page_view(pose):
         identity_card = fenn.card(id_children, padding=8, gap=5)
         reactions_card = fenn.card([
             fenn.row([
-                fenn.text("Reactions & Sensors", size="small", color="white", bold=True),
+                fenn.text("Reactions & Sensors", size="small", color=fg, bold=True),
                 fenn.spacer(),
                 fenn.text(f"{on_cnt}/{len(toggle_items)} active", size="small", color="dim"),
             ], align="center"),
@@ -1050,6 +1052,13 @@ def on_event(msg):
 @app.on_message("tile_click")
 def on_tile_click(_):
     _pet_reaction()
+
+
+@app.on_message("theme")
+def on_theme(msg):
+    if "dark" in msg:
+        app.dark = bool(msg["dark"])
+    draw(force_page=app.page_open)
 
 
 @app.on_message("files")
