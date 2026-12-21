@@ -82,6 +82,7 @@ class PetAnimator:
 
         self.state_entered_at = now
         self.play = YarnPlayController()
+        self.species = "cat"
         self.purring = False
         self.purr_until = 0.0
         self.purr_intensity = 0.0
@@ -144,8 +145,10 @@ class PetAnimator:
             return 0.18
         return 0.085  # ~12 fps for gentle breathing & tail flow in idle
 
-    def step(self):
+    def step(self, species=None):
         """Advances parametric pose using real elapsed dt. Returns pose dict."""
+        if species:
+            self.species = species
         now = time.monotonic()
         dt = clamp(now - self.last_time, 0.001, 0.25)
         self.last_time = now
@@ -175,6 +178,8 @@ class PetAnimator:
 
         # Accumulate tail phase smoothly so speed changes never jump backwards
         tail_mult = 1.9 if play_snap["actively_playing"] else 1.0
+        if self.species == "dog" and self.purr_intensity > 0.05:
+            tail_mult *= (1.0 + 2.4 * self.purr_intensity)
         self.tail_phase += dt * self.pose["tail_speed"] * tail_mult
 
         # Exponential ease-out for cursor / yarn-ball head-following (locked centered in meetings)
@@ -234,7 +239,20 @@ class PetAnimator:
         chomp = (0.5 + 0.5 * math.sin(self.phase * 12.0)) if st == "eat" else 0.0
         pant = (0.5 + 0.5 * math.sin(self.phase * 9.0)) if (st == "hot" or play_snap["tired"]) else 0.0
         yawn = (0.5 + 0.5 * math.sin(self.phase * 2.2)) if st == "night" else 0.0
-        purr_vib = math.sin(self.phase * 36.0) * 0.4 * self.purr_intensity if self.purr_intensity > 0.05 else 0.0
+        ab = self.purr_intensity if self.purr_intensity > 0.05 else 0.0
+        purr_vib = math.sin(self.phase * 36.0) * 0.4 * ab if self.species == "cat" else 0.0
+        ab_x = 0.0
+        ab_y = 0.0
+        if ab > 0.0:
+            if self.species == "dog":
+                ab_y = -abs(math.sin(self.phase * 9.5)) * 1.4 * ab
+            elif self.species == "bunny":
+                ab_y = -abs(math.sin(self.phase * 7.5)) * 3.1 * ab
+            elif self.species == "penguin":
+                ab_x = math.sin(self.phase * 4.5) * 6.0 * ab
+                ab_y = 1.6 * ab
+            elif self.species == "ghost":
+                ab_y = -2.2 * ab
         eat_prog = clamp((now - self.eat_started_at) / self.eat_dur, 0.0, 1.0) if st == "eat" else 0.0
 
         play_bx = 0.0
@@ -254,10 +272,10 @@ class PetAnimator:
             "tail_phase": self.tail_phase,
             "tail_amp": self.pose["tail_amp"],
             "curl": self.pose["curl"],
-            "body_y": self.pose["body_y"] - dance_hop * 1.8 - wake_hop * (1.8 if st == "hydrate" else 3.0) + play_by,
-            "head_y": self.pose["head_y"] - dance_hop * 2.1 - wake_hop * (2.0 if st == "hydrate" else 3.4) + play_by * 1.1,
-            "head_x": self.cursor_smoothed * 1.8 + dance_sway * 2.2 + play_bx * 1.1 + purr_vib,
-            "body_x": dance_sway * 0.9 + play_bx + purr_vib,
+            "body_y": self.pose["body_y"] - dance_hop * 1.8 - wake_hop * (1.8 if st == "hydrate" else 3.0) + play_by + ab_y,
+            "head_y": self.pose["head_y"] - dance_hop * 2.1 - wake_hop * (2.0 if st == "hydrate" else 3.4) + play_by * 1.1 + ab_y,
+            "head_x": self.cursor_smoothed * 1.8 + dance_sway * 2.2 + play_bx * 1.1 + purr_vib + ab_x,
+            "body_x": dance_sway * 0.9 + play_bx + purr_vib + ab_x,
             "breath": breath,
             "eye_open": self.pose["eye_open"] * blink_factor,
             "ear_droop": self.pose["ear_droop"],

@@ -24,6 +24,8 @@ SPECIES_CATALOG = {
         "unlock_target": 0,
         "unlock_text": "Starter pet",
         "default_name": "Mochi",
+        "ability_label": "Purr",
+        "ability_icon": "cat",
     },
     "dog": {
         "label": "Dog",
@@ -31,6 +33,8 @@ SPECIES_CATALOG = {
         "unlock_target": 3,
         "unlock_text": "3-day streak",
         "default_name": "Biscuit",
+        "ability_label": "Wag",
+        "ability_icon": "sparkle",
     },
     "bunny": {
         "label": "Bunny",
@@ -38,6 +42,8 @@ SPECIES_CATALOG = {
         "unlock_target": 120,
         "unlock_text": "2h focus time",
         "default_name": "Clover",
+        "ability_label": "Hop",
+        "ability_icon": "sparkle",
     },
     "penguin": {
         "label": "Penguin",
@@ -45,6 +51,8 @@ SPECIES_CATALOG = {
         "unlock_target": 15,
         "unlock_text": "15 treats fed",
         "default_name": "Pebble",
+        "ability_label": "Slide",
+        "ability_icon": "drop",
     },
     "ghost": {
         "label": "Ghost",
@@ -52,6 +60,8 @@ SPECIES_CATALOG = {
         "unlock_target": 300,
         "unlock_text": "300 XP",
         "default_name": "Boo",
+        "ability_label": "Spook",
+        "ability_icon": "moon",
     },
 }
 
@@ -203,6 +213,7 @@ def draw_dog_body(shapes, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, comp
     shapes.append(fenn.circle(_r(nx), _r(ny + 0.25 * s), _r(0.85 * s), fill=BLACK))
 
     st = pose["state"]
+    wag_on = pose.get("purr_intensity", 0.0) > 0.35
     mw = max(0.85, 1.0 * s)
     if (st == "hot" or pose.get("play_tired")) and pose["pant"] > 0.25:
         shapes.append(fenn.circle(_r(nx), _r(ny + 1.8 * s), _r(1.2 * s * (0.65 + 0.35 * pose["pant"])), fill=BLACK))
@@ -217,7 +228,7 @@ def draw_dog_body(shapes, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, comp
     elif st != "sleep":
         shapes.append(fenn.arc(_r(nx - 0.95 * s), _r(ny + 0.7 * s), _r(1.05 * s), 105, 240, color=BLACK, width=_r(mw)))
         shapes.append(fenn.arc(_r(nx + 0.95 * s), _r(ny + 0.7 * s), _r(1.05 * s), 120, 255, color=BLACK, width=_r(mw)))
-        if st in ("love", "dance", "wake"):
+        if st in ("love", "dance", "wake") or wag_on:
             shapes.append(fenn.circle(_r(nx), _r(ny + 2.25 * s), _r(0.85 * s), fill=WHITE, stroke=BLACK, width=thin))
 
 
@@ -294,13 +305,14 @@ def draw_penguin_body(shapes, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, 
 
     if not compact:
         b_scale = body_mult * (1.0 + 0.024 * pose["breath"])
-        flap = math.sin(pose["phase"] * 7.5) * (2.2 if st in ("dance", "love", "wake") else 0.35) * s
+        sliding = pose.get("purr_intensity", 0.0)
+        flap = math.sin(pose["phase"] * 7.5) * (2.2 if st in ("dance", "love", "wake") else (1.5 if sliding > 0.2 else 0.35)) * s
         # Side flippers
         for side in (-1, 1):
             fx0 = bx + side * 6.2 * s * b_scale
             fy0 = by - 1.4 * s
-            fx1 = bx + side * (8.8 * s * b_scale + abs(flap) * 0.4)
-            fy1 = by + 3.4 * s - flap * (1.0 if side == 1 else -0.6 if st == "dance" else 1.0)
+            fx1 = bx + side * (8.8 * s * b_scale + abs(flap) * 0.4 + sliding * 1.4 * s)
+            fy1 = by + 3.4 * s - flap * (1.0 if side == 1 else -0.6 if st == "dance" else 1.0) - sliding * 1.8 * s
             shapes.append(fenn.line([[_r(fx0), _r(fy0)], [_r(fx1), _r(fy1)]], color=BLACK, width=_r(2.7 * s + thin * 1.4)))
             shapes.append(fenn.line([[_r(fx0), _r(fy0)], [_r(fx1), _r(fy1)]], color=WHITE, width=_r(2.7 * s)))
 
@@ -356,13 +368,14 @@ def draw_ghost_body(shapes, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, co
     by_f = by + float_y * 0.65
 
     if not compact:
-        # Stub arms waving gently
+        # Stub arms waving gently (raised high during Spook ability!)
+        spook = pose.get("purr_intensity", 0.0)
         arm_wave = math.sin(pose["phase"] * 4.5) * (1.2 * s if st in ("dance", "love", "wake") else 0.35 * s)
         for side in (-1, 1):
             ax0 = bx + side * 6.0 * s * body_mult
             ay0 = by_f - 1.2 * s
             ax1 = bx + side * 9.0 * s * body_mult
-            ay1 = by_f + 0.6 * s - arm_wave * side
+            ay1 = by_f + 0.6 * s - arm_wave * side - spook * 4.2 * s
             shapes.append(fenn.line([[_r(ax0), _r(ay0)], [_r(ax1), _r(ay1)]], color=WHITE, width=_r(2.5 * s)))
 
         # Smooth sheet body connecting head width to wavy bottom hem

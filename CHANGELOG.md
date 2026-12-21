@@ -1,7 +1,7 @@
 # Changelog
 
 ## 1.2.0 (Pending Release)
-- **5 Unlockable Monochrome Pets**: Unlock and switch between **Cat** (starter), **Dog** (3-day streak), **Bunny** (2h focus time), **Penguin** (15 treats fed), and **Ghost** (300 XP) in Settings—each with smooth pure-white vector shapes, compact notch head mode, and tailored seasonal costumes (including an Easter egg crest for Bunny).
+- **5 Unlockable Monochrome Pets & Unique Abilities**: Unlock and switch between **Cat** (`Purr`, starter), **Dog** (`Wag`, 3-day streak), **Bunny** (`Hop`, 2h focus time), **Penguin** (`Slide`, 15 treats fed), and **Ghost** (`Spook`, 300 XP) in Settings—each with a 2s auto-stopping special ability, smooth pure-white vector shapes, compact notch head mode, and tailored seasonal costumes (including an Easter egg crest for Bunny).
 - **Monthly Event Costumes (±5 Days)**: Automatically dresses the cat in a smooth monochrome costume from **5 days before through 5 days after** every month's seasonal event (`New Year`, `Valentine's`, `St. Patrick's`, `Easter`, `Earth Day`, `May Day`, `Summer Solstice`, `Mid-Summer`, `Int'l Cat Day`, `Autumn Equinox`, `Halloween` bent witch hat, `Thanksgiving` flat-top Pilgrim harvest hat, `Christmas` — including `< Event >` preview controls & `Monthly costumes (±5d)` toggle in Settings; Focus mode uses clean calm silhouette without a beanie).
 - **Live Focus Pill Ring & Custom Duration**: Configurable **15m / 25m / 50m** Focus sessions in Settings with a live countdown `ring` badge mirrored onto Fenn's collapsed top pill.
 - **Hydrate / Break Nudge (`sip`)**: Gently nudges you to take a sip/stretch after 45 minutes of continuous active work (or at the end of a Focus session), awarding `+5 XP`.

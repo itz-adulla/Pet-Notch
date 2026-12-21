@@ -511,12 +511,13 @@ def build_page_view(pose):
         focus_mins_cfg = 25
 
     cur_sp = pet_data.get("species", "cat")
-    sp_label = SPECIES_CATALOG.get(cur_sp, SPECIES_CATALOG["cat"])["label"]
+    sp_meta = SPECIES_CATALOG.get(cur_sp, SPECIES_CATALOG["cat"])
+    sp_label = sp_meta["label"]
     can_w = max(240, int(runtime["page_w"]) - 52)
     cat_can = render_pet_canvas(
         can_w, PAGE_CANVAS_H, stage, pose, compact=False,
         muted=pet_data["muted"], canvas_id="page_pet",
-        tooltip=f"Click {name} to pet (double-click to purr), flick yarn ball, or drop a file!",
+        tooltip=f"Click {name} to pet (double-click for {sp_meta['ability_label'].lower()}), flick yarn ball, or drop a file!",
         species=cur_sp,
     )
 
@@ -591,7 +592,7 @@ def build_page_view(pose):
         cat_can,
         fenn.row([
             fenn.button("act_pet", label="Pet", icon="heart"),
-            fenn.button("act_purr", label="Purr", icon="cat", primary=animator.purring),
+            fenn.button("act_purr", label=sp_meta["ability_label"], icon=sp_meta["ability_icon"], primary=animator.purring, tooltip=f"{sp_meta['ability_label']} (auto-stops after 2s)"),
             fenn.button("act_yarn", label="Yarn", icon="basketball", primary=yarn_moving),
             fenn.button("act_focus", label=focus_label, icon="timer", primary=runtime["focus_active"], tooltip=f"Toggle {focus_mins_cfg}m Focus timer (mirrors ring in collapsed pill)"),
             fenn.button(
@@ -750,7 +751,7 @@ def build_page_view(pose):
 
 
 def draw(force_page=False):
-    pose = animator.step()
+    pose = animator.step(species=pet_data.get("species", "cat"))
     tile_node = build_tile_view(pose)
     tile_str = json.dumps(tile_node, sort_keys=True)
     if tile_str != last_sent["tile"]:
