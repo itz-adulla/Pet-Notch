@@ -69,10 +69,11 @@ def _days_between(older_iso, newer_iso):
         return 0
 
 
-def _fresh_stats(name="Mochi", muted=False, toggles=None):
+def _fresh_stats(name="Cat", muted=False, toggles=None):
     today = _today_iso()
     return {
         "name": name,
+        "custom_name": False,
         "species": "cat",
         "unlocked_species": ["cat"],
         "birth_date": today,
@@ -105,7 +106,7 @@ def load_pet_state():
             raw = json.load(f)
         if isinstance(raw, dict):
             for key in (
-                "name", "species", "unlocked_species", "birth_date", "xp", "total_focus_minutes",
+                "name", "custom_name", "species", "unlocked_species", "birth_date", "xp", "total_focus_minutes",
                 "today_date", "today_active_minutes", "last_qualified_date",
                 "current_streak", "longest_streak", "total_pets",
                 "treats_fed", "play_sessions", "last_seen", "last_care_ts",
@@ -113,6 +114,11 @@ def load_pet_state():
             ):
                 if key in raw and raw[key] is not None:
                     base[key] = raw[key]
+            if "custom_name" not in raw:
+                raw_nm = str(raw.get("name") or "").strip()
+                base["custom_name"] = bool(raw_nm and raw_nm != "Mochi")
+            if not base.get("custom_name"):
+                base["name"] = SPECIES_CATALOG.get(base.get("species", "cat"), SPECIES_CATALOG["cat"])["label"]
             # Migrate legacy streak_days field if present
             if "current_streak" not in raw and raw.get("streak_days"):
                 base["current_streak"] = int(raw["streak_days"])
@@ -440,17 +446,18 @@ def build_tile_view(pose):
     can_w, can_h, compact = _tile_canvas_size()
     stage = pet_data["stage"]
     mood = pet_data["current_mood"]
-    name = pet_data.get("name") or "Mochi"
+    cur_sp = pet_data.get("species", "cat")
+    sp_label = SPECIES_CATALOG.get(cur_sp, SPECIES_CATALOG["cat"])["label"]
     tag_alpha = _name_tag_alpha()
-    tip = f"{name} · {stage.title()} · {mood} — Click cat to pet, click tag/stats icon for stats"
+    tip = f"{sp_label} · {stage.title()} · {mood} — Click to pet, click tag/stats icon for stats"
 
     cat_can = render_pet_canvas(
         can_w, can_h, stage, pose, compact=compact,
         muted=pet_data["muted"],
-        name_tag=name if tag_alpha > 0.02 else None,
+        name_tag=sp_label if tag_alpha > 0.02 else None,
         name_tag_alpha=tag_alpha,
         canvas_id="tile_pet", tooltip=tip,
-        species=pet_data.get("species", "cat"),
+        species=cur_sp,
     )
 
     if sz == "small":
@@ -464,7 +471,7 @@ def build_tile_view(pose):
             cat_can,
             fenn.progress(xp_frac, color="white"),
             fenn.row([
-                fenn.text(name, size="small", color="white", bold=True),
+                fenn.text(sp_label, size="small", color="white", bold=True),
                 fenn.text(f"· {stage.title()}", size="small", color="faint"),
                 fenn.spacer(),
                 fenn.button("open_stats", icon="chart-bar", tooltip="View Stats & Settings"),
@@ -992,6 +999,7 @@ def on_event(msg):
         cleaned = raw_val.strip()[:18]
         if cleaned:
             pet_data["name"] = cleaned
+            pet_data["custom_name"] = True
             if kind == "submit":
                 runtime["name_draft"] = None
                 save_pet_state(pet_data)
@@ -1003,6 +1011,8 @@ def on_event(msg):
             unlocked_set = set(pet_data.get("unlocked_species") or ["cat"])
             if sid in unlocked_set:
                 pet_data["species"] = sid
+                if not pet_data.get("custom_name"):
+                    pet_data["name"] = SPECIES_CATALOG[sid]["label"]
                 runtime["locked_hint"] = ""
                 runtime["locked_hint_until"] = 0.0
                 save_pet_state(pet_data)
