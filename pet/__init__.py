@@ -4,6 +4,12 @@ from pet.animation import PetAnimator
 from pet.events import EVENT_CATALOG, EVENT_IDS, EVENT_META, get_active_event, get_next_event
 from pet.play import YarnPlayController
 from pet.render import render_pet_canvas
+from pet.species import (
+    SPECIES_CATALOG,
+    SPECIES_ORDER,
+    check_species_unlocks,
+    species_progress_text,
+)
 from pet.states import (
     ALL_STATES,
     DEFAULT_REACTION_TOGGLES,
@@ -21,6 +27,10 @@ __all__ = [
     "get_next_event",
     "YarnPlayController",
     "render_pet_canvas",
+    "SPECIES_CATALOG",
+    "SPECIES_ORDER",
+    "check_species_unlocks",
+    "species_progress_text",
     "ALL_STATES",
     "DEFAULT_REACTION_TOGGLES",
     "STAGE_THRESHOLDS",

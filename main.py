@@ -22,6 +22,12 @@ from pet.animation import PetAnimator
 from pet.events import EVENT_IDS, EVENT_META, get_active_event, get_next_event
 from pet.render import render_pet_canvas
 from pet.shapes import name_tag_bounds
+from pet.species import (
+    SPECIES_CATALOG,
+    SPECIES_ORDER,
+    check_species_unlocks,
+    species_progress_text,
+)
 from pet.states import (
     DEFAULT_REACTION_TOGGLES,
     PetStateMachine,
@@ -67,6 +73,8 @@ def _fresh_stats(name="Mochi", muted=False, toggles=None):
     today = _today_iso()
     return {
         "name": name,
+        "species": "cat",
+        "unlocked_species": ["cat"],
         "birth_date": today,
         "age_days": 0,
         "xp": 0,
@@ -97,7 +105,7 @@ def load_pet_state():
             raw = json.load(f)
         if isinstance(raw, dict):
             for key in (
-                "name", "birth_date", "xp", "total_focus_minutes",
+                "name", "species", "unlocked_species", "birth_date", "xp", "total_focus_minutes",
                 "today_date", "today_active_minutes", "last_qualified_date",
                 "current_streak", "longest_streak", "total_pets",
                 "treats_fed", "play_sessions", "last_seen", "last_care_ts",
@@ -127,6 +135,12 @@ def sync_derived_fields(data, state="idle"):
     data["age_days"] = max(0, _days_between(data["birth_date"], today))
     data["stage"] = compute_stage(int(data.get("xp", 0)))
     data["current_mood"] = mood_label(state)
+    newly = check_species_unlocks(data)
+    if newly and "fsm" in globals() and "runtime" in globals():
+        names = ", ".join(SPECIES_CATALOG[s]["label"] for s in newly)
+        runtime["unlock_banner"] = f"Unlocked {names}!"
+        runtime["unlock_banner_until"] = time.monotonic() + 8.0
+        fsm.trigger("love", duration=3.5)
 
 
 def save_pet_state(data):
@@ -249,6 +263,10 @@ runtime = {
     "feed_window_start": 0.0,
     "feed_count": 0,
     "preview_costume": None,
+    "unlock_banner": "",
+    "unlock_banner_until": 0.0,
+    "locked_hint": "",
+    "locked_hint_until": 0.0,
     "event_cache_date": "",
     "active_event": None,
     "next_event": None,
@@ -432,6 +450,7 @@ def build_tile_view(pose):
         name_tag=name if tag_alpha > 0.02 else None,
         name_tag_alpha=tag_alpha,
         canvas_id="tile_pet", tooltip=tip,
+        species=pet_data.get("species", "cat"),
     )
 
     if sz == "small":
@@ -484,11 +503,14 @@ def build_page_view(pose):
     if focus_mins_cfg not in FOCUS_OPTIONS:
         focus_mins_cfg = 25
 
+    cur_sp = pet_data.get("species", "cat")
+    sp_label = SPECIES_CATALOG.get(cur_sp, SPECIES_CATALOG["cat"])["label"]
     can_w = max(240, int(runtime["page_w"]) - 52)
     cat_can = render_pet_canvas(
         can_w, PAGE_CANVAS_H, stage, pose, compact=False,
         muted=pet_data["muted"], canvas_id="page_pet",
         tooltip=f"Click {name} to pet (double-click to purr), flick yarn ball, or drop a file!",
+        species=cur_sp,
     )
 
     if runtime["focus_active"]:
@@ -509,13 +531,19 @@ def build_page_view(pose):
     hero_children = [
         fenn.row([
             fenn.text(name, size="title", color="white", bold=True),
-            fenn.text(f"· {stage.title()}", size="small", color="dim"),
+            fenn.text(f"· {stage.title()} · {sp_label}", size="small", color="dim"),
             fenn.spacer(),
             fenn.text(pulse_str, size="small", color="faint", mono=True),
             fenn.icon(m_icon, size=13, color="white"),
             fenn.text(mood, size="small", color="white"),
         ], gap=4, align="center"),
     ]
+    if time.monotonic() < runtime.get("unlock_banner_until", 0.0) and runtime.get("unlock_banner"):
+        hero_children.append(fenn.row([
+            fenn.icon("sparkle", size=12, color="white"),
+            fenn.text(runtime["unlock_banner"], size="small", color="white", bold=True),
+            fenn.spacer(),
+        ], gap=4, align="center"))
     if runtime.get("preview_costume"):
         meta = EVENT_META.get(runtime["preview_costume"], {})
         ev_str = f"Preview: {meta.get('name', '')} ({meta.get('costume', '')})"
@@ -658,7 +686,19 @@ def build_page_view(pose):
         focus_idx = FOCUS_OPTIONS.index(focus_mins_cfg) if focus_mins_cfg in FOCUS_OPTIONS else 1
         prev_cid = runtime.get("preview_costume")
         prev_lbl = EVENT_META[prev_cid]["name"] if prev_cid in EVENT_META else "Auto (±5d)"
-        identity_card = fenn.card([
+        unlocked_set = set(pet_data.get("unlocked_species") or ["cat"])
+        sp_buttons = []
+        for sid in SPECIES_ORDER:
+            meta = SPECIES_CATALOG[sid]
+            is_un = sid in unlocked_set
+            sp_buttons.append(fenn.button(
+                f"species:{sid}",
+                label=meta["label"],
+                icon=None if is_un else "lock",
+                primary=(cur_sp == sid),
+                tooltip=meta["unlock_text"] if is_un else species_progress_text(sid, pet_data),
+            ))
+        id_children = [
             fenn.row([
                 fenn.text("Pet Name", color="white", bold=True),
                 fenn.text_input("pet_name", value=input_name, hint="Pet name...", width=155, live=True),
@@ -666,6 +706,11 @@ def build_page_view(pose):
                 fenn.text("Focus", size="small", color="dim"),
                 fenn.chips("focus_dur", ["15m", "25m", "50m"], selected=focus_idx),
             ], gap=6, align="center"),
+            fenn.row([fenn.text("Species", size="small", color="dim"), *sp_buttons], gap=4, align="center"),
+        ]
+        if time.monotonic() < runtime.get("locked_hint_until", 0.0) and runtime.get("locked_hint"):
+            id_children.append(fenn.text(runtime["locked_hint"], size="small", color="dim"))
+        id_children.append(
             fenn.row([
                 fenn.text("Costume", size="small", color="dim"),
                 fenn.button("costume_prev", icon="caret-left", tooltip="Previous monthly costume"),
@@ -673,8 +718,9 @@ def build_page_view(pose):
                 fenn.button("costume_next", icon="caret-right", tooltip="Next monthly costume"),
                 fenn.spacer(),
                 fenn.button("costume_auto", label="Auto", primary=(prev_cid is None), tooltip="Use calendar ±5 days"),
-            ], gap=5, align="center"),
-        ], padding=8, gap=5)
+            ], gap=5, align="center")
+        )
+        identity_card = fenn.card(id_children, padding=8, gap=5)
         reactions_card = fenn.card([
             fenn.row([
                 fenn.text("Reactions & Sensors", size="small", color="white", bold=True),
@@ -951,6 +997,18 @@ def on_event(msg):
                 save_pet_state(pet_data)
         elif kind == "submit":
             runtime["name_draft"] = None
+    elif eid.startswith("species:") and kind == "click":
+        sid = eid.split(":", 1)[1]
+        if sid in SPECIES_CATALOG:
+            unlocked_set = set(pet_data.get("unlocked_species") or ["cat"])
+            if sid in unlocked_set:
+                pet_data["species"] = sid
+                runtime["locked_hint"] = ""
+                runtime["locked_hint_until"] = 0.0
+                save_pet_state(pet_data)
+            else:
+                runtime["locked_hint"] = species_progress_text(sid, pet_data)
+                runtime["locked_hint_until"] = time.monotonic() + 5.0
     elif eid.startswith("tog:") and kind == "change":
         key = eid.split(":", 1)[1]
         if key in pet_data["toggles"]:

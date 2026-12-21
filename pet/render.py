@@ -1,4 +1,4 @@
-"""Smooth vector Canvas renderer for Notch Pet (full cat & compact head-only cat)."""
+"""Smooth vector Canvas renderer for Notch Pet (multi-species & compact head-only)."""
 
 import math
 import fenn
@@ -10,15 +10,10 @@ from pet.shapes import (
     _thin,
     _white_alpha,
     add_charging_plug,
-    add_curled_tail,
-    add_face_cutouts,
     add_fish_treat,
-    add_head_and_ears,
     add_lightning_bolt,
     add_music_note,
     add_name_tag,
-    add_paws,
-    add_pear_body,
     add_purr_lines,
     add_santa_cap,
     add_speech_bubble,
@@ -26,6 +21,7 @@ from pet.shapes import (
     add_vector_heart,
     add_yarn_ball,
 )
+from pet.species import draw_species_body
 
 # Growth stage body proportions
 _STAGE_SCALE = {
@@ -35,7 +31,7 @@ _STAGE_SCALE = {
 }
 
 
-def _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=None, compact=False):
+def _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=None, compact=False, species="cat"):
     """Draws at most ONE headpiece (sleep santa cap > seasonal costume)."""
     if equipped_hat == "santa":
         add_santa_cap(shapes, hx, hy, hr, s, 1.0, pose["breath"])
@@ -48,7 +44,7 @@ def _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=None, compact=False
 
     costume_id = pose.get("costume")
     if costume_id:
-        add_event_costume(shapes, costume_id, hx, hy, hr, s, breath=pose["breath"], compact=compact)
+        add_event_costume(shapes, costume_id, hx, hy, hr, s, breath=pose["breath"], compact=compact, species=species)
 
 
 def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted):
@@ -131,17 +127,18 @@ def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted):
 
 
 def render_compact_cat(w, h, pose, muted=False, equipped_hat=None,
-                       name_tag=None, name_tag_alpha=0.0, canvas_id="tile_pet", tooltip=None):
-    """Simplified smooth white cat head (head + ears + oval eyes + whiskers) for small sizes."""
+                       name_tag=None, name_tag_alpha=0.0, canvas_id="tile_pet", tooltip=None,
+                       species="cat"):
+    """Simplified smooth white pet head for small/compact notch sizes."""
     s = min(w, h) / 34.0
     hr = 9.0 * s
     hx = w * 0.5 + pose["head_x"] * 0.45 * s
     hy = h * 0.60 + pose["head_y"] * 0.35 * s + pose["breath"] * 0.35 * s
+    hy_hat = hy + (math.sin(pose["phase"] * 2.4) * (0.9 * s if pose["state"] != "meeting" else 0.2 * s) * 0.55 if species == "ghost" else 0.0)
 
     shapes = []
-    add_head_and_ears(shapes, hx, hy, hr, s, pose["ear_droop"], pose["ear_twitch"], pose["ear_twitch_side"])
-    add_face_cutouts(shapes, hx, hy, hr, s, pose)
-    _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=equipped_hat, compact=True)
+    draw_species_body(shapes, species, w * 0.5, h * 0.6, h, hx, hy, hr, s, 1.0, pose, compact=True)
+    _add_headpiece(shapes, hx, hy_hat, hr, s, pose, equipped_hat=equipped_hat, compact=True, species=species)
 
     if not muted and pose["state"] == "love":
         add_vector_heart(shapes, hx + hr * 0.85, hy - hr * 0.85, 3.8 * s)
@@ -156,8 +153,8 @@ def render_compact_cat(w, h, pose, muted=False, equipped_hat=None,
 
 def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
                       equipped_hat=None, name_tag=None, name_tag_alpha=0.0,
-                      canvas_id="pet_canvas", tooltip=None):
-    """Renders the smooth pure-white normal cat onto a Fenn Canvas."""
+                      canvas_id="pet_canvas", tooltip=None, species="cat"):
+    """Renders the smooth pure-white pet onto a Fenn Canvas."""
     w = max(32, int(width or 104))
     h = max(32, int(height or 36))
 
@@ -165,7 +162,7 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
         return render_compact_cat(
             w, h, pose, muted=muted, equipped_hat=equipped_hat,
             name_tag=name_tag, name_tag_alpha=name_tag_alpha,
-            canvas_id=canvas_id, tooltip=tooltip,
+            canvas_id=canvas_id, tooltip=tooltip, species=species,
         )
 
     head_mult, body_mult = _STAGE_SCALE.get(stage, (0.98, 0.96))
@@ -184,34 +181,15 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     hy = cy + (-5.2 + pose["head_y"]) * s
     hr = 7.4 * s * head_mult
     bottom_y = by + 9.2 * s * body_mult
+    hy_hat = hy + (math.sin(pose["phase"] * 2.4) * (0.9 * s if pose["state"] != "meeting" else 0.2 * s) * 0.55 if species == "ghost" else 0.0)
 
     shapes = []
 
-    # 1. Long curved tail rising from the back and curling at the tip
-    add_curled_tail(
-        shapes,
-        bx + 5.6 * s * body_mult,
-        by + 4.4 * s,
-        s,
-        pose["tail_phase"],
-        pose["tail_amp"],
-        curl,
-    )
+    # 1-5. Species body, limbs/tail, head/ears, and cut-out face
+    draw_species_body(shapes, species, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, compact=False)
 
-    # 2. Solid white pear-shaped body (no belly cut-outs)
-    add_pear_body(shapes, bx, by, s, body_mult, pose["breath"], curl)
-
-    # 3. Back paws (bottom ovals) & tucked front paws (with meeting shhh gesture)
-    add_paws(shapes, bx, bottom_y, s, curl, pose=pose, hx=hx, hy=hy)
-
-    # 4. Wide round head + clean pointed triangular ears
-    add_head_and_ears(shapes, hx, hy, hr, s, pose["ear_droop"], pose["ear_twitch"], pose["ear_twitch_side"])
-
-    # 5. Cut-out black facial features (small oval eyes, triangle nose, w-mouth, whiskers)
-    add_face_cutouts(shapes, hx, hy, hr, s, pose)
-
-    # 6. Single optional headpiece (white santa cap on sleep > seasonal costume > beanie on focus)
-    _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=equipped_hat, compact=False)
+    # 6. Single optional headpiece (white santa cap on sleep > seasonal costume)
+    _add_headpiece(shapes, hx, hy_hat, hr, s, pose, equipped_hat=equipped_hat, compact=False, species=species)
 
     # 7. Purr lines, charging plug, fish/plain treat & interactive yarn ball
     add_purr_lines(shapes, hx, hy, hr, s, pose["phase"], pose.get("purr_intensity", 0.0))

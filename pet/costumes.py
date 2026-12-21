@@ -15,7 +15,7 @@ from pet.shapes import (
 def _add_neck_scarf(shapes, hx, hy, hr, s):
     """Cozy pure-white scarf wrapped cleanly at the neck below the chin."""
     thin = _thin(s)
-    sy = hy + hr * 0.90
+    sy = hy + hr * 0.96
     sw = hr * 0.72
     # Hanging scarf tail on left shoulder
     shapes.append(fenn.polygon([
@@ -316,7 +316,18 @@ _COSTUME_DRAWERS = {
 }
 
 
-def add_event_costume(shapes, costume_id, hx, hy, hr, s, breath=0.0, compact=False):
+def _draw_easter_egg_crown(shapes, hx, hy, hr, s):
+    """Easter for Bunny: sleek headband with a cute patterned white Easter egg crest."""
+    thin = _thin(s)
+    shapes.append(fenn.arc(_r(hx), _r(hy), _r(hr * 0.96), -40, 40, color=BLACK, width=_r(max(1.1, 1.4 * s))))
+    ey = hy - hr * 0.96 - 1.9 * s
+    shapes.append(fenn.circle(_r(hx), _r(ey - 0.55 * s), _r(1.55 * s), fill=WHITE, stroke=BLACK, width=thin))
+    shapes.append(fenn.circle(_r(hx), _r(ey + 0.45 * s), _r(1.85 * s), fill=WHITE, stroke=BLACK, width=thin))
+    shapes.append(fenn.circle(_r(hx), _r(ey - 0.25 * s), _r(1.45 * s), fill=WHITE))
+    shapes.append(fenn.line([[_r(hx - 1.4 * s), _r(ey + 0.1 * s)], [_r(hx + 1.4 * s), _r(ey + 0.1 * s)]], color=BLACK, width=thin))
+
+
+def add_event_costume(shapes, costume_id, hx, hy, hr, s, breath=0.0, compact=False, species="cat"):
     """Draws the seasonal monochrome costume cleanly (max 1 headpiece)."""
     if not costume_id:
         return
@@ -324,6 +335,10 @@ def add_event_costume(shapes, costume_id, hx, hy, hr, s, breath=0.0, compact=Fal
         add_santa_cap(shapes, hx, hy, hr, s, 1.0, breath)
         if not compact:
             _add_neck_scarf(shapes, hx, hy, hr, s)
+        return
+
+    if costume_id == "easter" and species == "bunny":
+        _draw_easter_egg_crown(shapes, hx, hy, hr, s)
         return
 
     drawer = _COSTUME_DRAWERS.get(costume_id)
