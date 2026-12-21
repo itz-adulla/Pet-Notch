@@ -779,7 +779,7 @@ def _pet_reaction(allow_double_purr=False):
     now_m = time.monotonic()
     if allow_double_purr and (now_m - runtime.get("last_cat_click_ts", 0.0)) <= 0.65:
         runtime["last_cat_click_ts"] = 0.0
-        animator.purring = not animator.purring
+        animator.toggle_purr()
         pet_data["last_care_ts"] = time.time()
         _refresh_state()
         save_pet_state(pet_data)
@@ -853,7 +853,7 @@ def on_event(msg):
         _pet_reaction()
         return
     if eid == "act_purr" and kind == "click":
-        animator.purring = not animator.purring
+        animator.toggle_purr()
         pet_data["last_care_ts"] = time.time()
         _refresh_state()
         save_pet_state(pet_data)

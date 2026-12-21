@@ -7,6 +7,7 @@ from pet.play import YarnPlayController
 
 BLEND_DURATION = 0.28   # 280 ms smooth blend between states
 BLINK_DURATION = 0.12   # 120 ms smooth eyelid close/open
+PURR_DURATION = 3.0     # Auto-stop purring after 3 seconds
 
 
 def clamp(v, lo, hi):
@@ -82,6 +83,7 @@ class PetAnimator:
         self.state_entered_at = now
         self.play = YarnPlayController()
         self.purring = False
+        self.purr_until = 0.0
         self.purr_intensity = 0.0
         self.eat_kind = "plain"
         self.eat_started_at = 0.0
@@ -93,6 +95,16 @@ class PetAnimator:
         self.eat_kind = kind
         self.eat_started_at = time.monotonic()
         self.eat_dur = max(0.5, float(duration))
+
+    def toggle_purr(self, duration=PURR_DURATION):
+        """Toggle purring; automatically stops after `duration` seconds."""
+        if self.purring:
+            self.purring = False
+            self.purr_until = 0.0
+        else:
+            self.purring = True
+            self.purr_until = time.monotonic() + max(0.2, float(duration))
+        return self.purring
 
     def set_state(self, state, cursor_side=0, costume=None):
         now = time.monotonic()
@@ -151,8 +163,11 @@ class PetAnimator:
         for key in src:
             self.pose[key] = lerp(src[key], dst[key], k)
 
-        # Advance yarn ball physics & smooth purr blend (300ms ease)
+        # Advance yarn ball physics & smooth purr blend (300ms ease, 3s auto-stop)
         play_snap = self.play.step(dt)
+        if self.purring and self.purr_until > 0.0 and now >= self.purr_until:
+            self.purring = False
+            self.purr_until = 0.0
         if self.purring:
             self.purr_intensity = min(1.0, self.purr_intensity + dt / 0.22)
         else:
