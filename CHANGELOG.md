@@ -6,7 +6,7 @@
 - **Hydrate / Break Nudge (`sip`)**: Gently nudges you to take a sip/stretch after 45 minutes of continuous active work (or at the end of a Focus session), awarding `+5 XP`.
 - **Live PC Pulse & Now Playing**: Displays real-time CPU%, battery/AC state, context (`Coding` / `In Call`), and the active Windows media track (`Title — Artist`) right inside the Hero Card.
 - **Quiet Call Mode & Battery Awareness**: Automatically sits upright and still during mic calls / Zoom / Meet / Teams / Discord voice (`ConsentStore\microphone` + window titles, read-only), hugs a white plug with glowing bolt when plugged in, and celebrates full charge (`battery_full`).
-- **Fish Treats, Hold/Toggle Purr & Copy Summary**: Drop an image for a white fish treat (`+5 XP`) or any file for a snack (`+2 XP`, 5-treat cooldown), double-click or toggle **Purr** (auto-stops after 3s), and click **Share** (`Copied!`) to copy a clean daily summary to the clipboard.
+- **Fish Treats, Hold/Toggle Purr & Copy Summary**: Drop an image for a white fish treat (`+5 XP`) or any file for a snack (`+2 XP`, 5-treat cooldown), double-click or toggle **Purr** (auto-stops after 2s), and click **Share** (`Copied!`) to copy a clean daily summary to the clipboard.
 - **Play with Yarn**: Interactive white vector yarn ball with 2D gravity, friction, squashy wall/floor bounces, cat tracking/crouch/pounce batting, play session XP, and 60s continuous-play panting fatigue.
 - **Monochrome Bento UI & Fixes**: Framed Hero Stage Card, three Stats metric cards (`Streak`, `Focus Time`, `Age`), Daily 10m Streak Goal progress bar, short tile mood labels, fixed hover name tag (`ctypes.byref`), and live draft-preserving rename input.
 

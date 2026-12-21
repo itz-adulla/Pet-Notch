@@ -7,7 +7,7 @@ from pet.play import YarnPlayController
 
 BLEND_DURATION = 0.28   # 280 ms smooth blend between states
 BLINK_DURATION = 0.12   # 120 ms smooth eyelid close/open
-PURR_DURATION = 3.0     # Auto-stop purring after 3 seconds
+PURR_DURATION = 2.0     # Auto-stop purring after 2 seconds
 
 
 def clamp(v, lo, hi):
