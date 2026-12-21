@@ -29,7 +29,7 @@ def _black_alpha(alpha_01):
 
 def name_tag_bounds(canvas_w, name, s=1.0):
     """Returns (x, y, tag_w, tag_h, label_txt) for the hover name tag."""
-    txt = (name or "Mochi").strip()[:10]
+    txt = (name or "Cat").strip()[:10]
     font_sz = 8 if s < 1.5 else 10
     est_w = max(24.0, len(txt) * (font_sz * 0.56) + 8.0)
     tag_w = min(canvas_w - 4.0, est_w)

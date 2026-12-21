@@ -375,6 +375,9 @@ def _refresh_state():
             _record_play_session()
         runtime["prev_state"] = runtime["state"]
     runtime["state"] = new_state
+    if new_state == "meeting" and animator.purring:
+        animator.purring = False
+        animator.purr_until = 0.0
     sync_derived_fields(pet_data, state=new_state)
     animator.set_state(
         new_state,
@@ -494,7 +497,7 @@ def build_page_view(pose):
     stage = pet_data["stage"]
     floor_xp, next_xp = xp_for_next_stage(xp)
     xp_frac = 1.0 if next_xp == floor_xp else max(0.0, min(1.0, (xp - floor_xp) / (next_xp - floor_xp)))
-    name = pet_data.get("name") or "Mochi"
+    name = pet_data.get("name") or "Cat"
     mood = pet_data["current_mood"]
     m_icon = _MOOD_ICON.get(mood, "cat")
     age_days = int(pet_data.get("age_days", 0))
@@ -513,6 +516,7 @@ def build_page_view(pose):
     cur_sp = pet_data.get("species", "cat")
     sp_meta = SPECIES_CATALOG.get(cur_sp, SPECIES_CATALOG["cat"])
     sp_label = sp_meta["label"]
+    name = pet_data.get("name") or sp_label
     can_w = max(240, int(runtime["page_w"]) - 52)
     cat_can = render_pet_canvas(
         can_w, PAGE_CANVAS_H, stage, pose, compact=False,
@@ -881,7 +885,8 @@ def on_event(msg):
             cy = float(val.get("y", -1))
             if _name_tag_alpha() > 0.05:
                 s = min(can_w, can_h) / 34.0 if compact else min(can_w / 50.0, can_h / 42.0)
-                tx, ty, tw, th, _ = name_tag_bounds(can_w, pet_data.get("name") or "Mochi", s=s)
+                sp_lbl = SPECIES_CATALOG.get(pet_data.get("species", "cat"), SPECIES_CATALOG["cat"])["label"]
+                tx, ty, tw, th, _ = name_tag_bounds(can_w, sp_lbl, s=s)
                 if tx <= cx <= tx + tw + 4 and ty <= cy <= ty + th + 4:
                     _open_stats_page()
                     return
@@ -907,6 +912,8 @@ def on_event(msg):
         _pet_reaction()
         return
     if eid == "act_purr" and kind == "click":
+        if runtime["state"] == "meeting":
+            return
         animator.toggle_purr()
         pet_data["last_care_ts"] = time.time()
         _refresh_state()
@@ -965,7 +972,8 @@ def on_event(msg):
         runtime["preview_costume"] = None
         _refresh_state()
     elif eid == "act_copy" and kind == "click":
-        nm = pet_data.get("name") or "Mochi"
+        sp_lbl = SPECIES_CATALOG.get(pet_data.get("species", "cat"), SPECIES_CATALOG["cat"])["label"]
+        nm = pet_data.get("name") or sp_lbl
         stg = str(pet_data.get("stage", "kitten")).title()
         fh = float(pet_data.get("total_focus_minutes", 0.0)) / 60.0
         cs = int(pet_data.get("current_streak", 0))
@@ -980,12 +988,14 @@ def on_event(msg):
     elif eid == "act_reset_cancel" and kind == "click":
         runtime["reset_armed"] = False
     elif eid == "act_reset_confirm" and kind == "click":
-        keep_name = pet_data.get("name") or "Mochi"
+        keep_custom = bool(pet_data.get("custom_name", False))
+        keep_name = (pet_data.get("name") or "Cat") if keep_custom else "Cat"
         keep_muted = bool(pet_data.get("muted", False))
         keep_toggles = dict(pet_data.get("toggles", DEFAULT_REACTION_TOGGLES))
         keep_focus_m = int(pet_data.get("focus_minutes", 25))
         pet_data.clear()
         pet_data.update(_fresh_stats(name=keep_name, muted=keep_muted, toggles=keep_toggles))
+        pet_data["custom_name"] = keep_custom
         pet_data["focus_minutes"] = keep_focus_m
         runtime["focus_active"] = False
         runtime["reset_armed"] = False
@@ -1005,7 +1015,11 @@ def on_event(msg):
                 runtime["name_draft"] = None
                 save_pet_state(pet_data)
         elif kind == "submit":
+            pet_data["custom_name"] = False
+            sp_lbl = SPECIES_CATALOG.get(pet_data.get("species", "cat"), SPECIES_CATALOG["cat"])["label"]
+            pet_data["name"] = sp_lbl
             runtime["name_draft"] = None
+            save_pet_state(pet_data)
     elif eid.startswith("species:") and kind == "click":
         sid = eid.split(":", 1)[1]
         if sid in SPECIES_CATALOG:
@@ -1014,6 +1028,7 @@ def on_event(msg):
                 pet_data["species"] = sid
                 if not pet_data.get("custom_name"):
                     pet_data["name"] = SPECIES_CATALOG[sid]["label"]
+                    runtime["name_draft"] = None
                 runtime["locked_hint"] = ""
                 runtime["locked_hint_until"] = 0.0
                 save_pet_state(pet_data)
