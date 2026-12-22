@@ -20,6 +20,7 @@ for _stream in (sys.stdout, sys.stdin):
 import fenn
 from pet.animation import PetAnimator
 from pet.events import EVENT_IDS, EVENT_META, get_active_event, get_next_event
+from pet.notch_buddy import NotchBuddyOverlay
 from pet.render import render_pet_canvas
 from pet.shapes import name_tag_bounds
 from pet.species import (
@@ -108,6 +109,7 @@ def _fresh_stats(name="Cat", muted=False, toggles=None, species="cat"):
         "species": species,
         "unlocked_species": ["cat"],
         "pet_profiles": {species: dict(prof)},
+        "buddy_pos": None,
         "focus_minutes": 25,
         "muted": muted,
         "toggles": dict(toggles or DEFAULT_REACTION_TOGGLES),
@@ -159,7 +161,7 @@ def load_pet_state():
         with open(STATE_FILE, encoding="utf-8") as f:
             raw = json.load(f)
         if isinstance(raw, dict):
-            for key in ("species", "unlocked_species", "focus_minutes", "muted", *_PER_ANIMAL_KEYS):
+            for key in ("species", "unlocked_species", "buddy_pos", "focus_minutes", "muted", *_PER_ANIMAL_KEYS):
                 if key in raw and raw[key] is not None:
                     base[key] = raw[key]
             if "custom_name" not in raw:
@@ -352,7 +354,30 @@ runtime = {
 }
 
 shared = {"stop": False}
-last_sent = {"tile": None, "page": None}
+last_sent = {"tile": None, "page": None, "buddy": None}
+
+
+def _on_buddy_click():
+    app._inbox.put({"type": "buddy_click"})
+
+
+def _on_buddy_right_click():
+    app._inbox.put({"type": "buddy_open_page"})
+
+
+def _on_buddy_move(bx, by):
+    app._inbox.put({"type": "buddy_move", "x": bx, "y": by})
+
+
+buddy = NotchBuddyOverlay(
+    width=64,
+    height=46,
+    on_click=_on_buddy_click,
+    on_right_click=_on_buddy_right_click,
+    on_move=_on_buddy_move,
+)
+if isinstance(pet_data.get("buddy_pos"), (list, tuple)) and len(pet_data["buddy_pos"]) == 2:
+    buddy.set_position(pet_data["buddy_pos"][0], pet_data["buddy_pos"][1])
 
 
 def _ignored_days():
@@ -778,6 +803,7 @@ def build_page_view(pose):
             ("charging", "Plug-in / Full battery"),
             ("costumes", "Monthly costumes (±5d)"),
             ("pill_badge", "Notch pill icon"),
+            ("notch_buddy", "Pet beside notch"),
             ("dance", "Dance (music)"),
             ("hot", "Hot (CPU >= 85%)"),
             ("focus", "Focus (timer)"),
@@ -862,6 +888,19 @@ def draw(force_page=False):
             last_sent["page"] = page_str
             parsed = json.loads(page_str)
             app.page(parsed["view"], actions=parsed["actions"])
+
+    show_buddy = bool(pet_data["toggles"].get("notch_buddy", True))
+    buddy.set_visible(show_buddy)
+    if show_buddy:
+        buddy_node = render_pet_canvas(
+            64, 46, pet_data["stage"], pose, compact=False,
+            muted=pet_data["muted"], species=pet_data.get("species", "cat"),
+            dark=app.dark,
+        )
+        buddy_str = json.dumps(buddy_node["shapes"], sort_keys=True)
+        if buddy_str != last_sent["buddy"]:
+            last_sent["buddy"] = buddy_str
+            buddy.update_shapes(buddy_node["shapes"])
 
 
 # Background sensor thread -------------------------------------------------------
@@ -1147,6 +1186,28 @@ def on_tile_click(_):
     _pet_reaction()
 
 
+@app.on_message("buddy_click")
+def on_buddy_click(_):
+    _pet_reaction(allow_double_purr=True)
+
+
+@app.on_message("buddy_open_page")
+def on_buddy_open_page(_):
+    runtime["page_tab"] = 0
+    runtime["reset_armed"] = False
+    app.show()
+    draw(force_page=True)
+
+
+@app.on_message("buddy_move")
+def on_buddy_move(msg):
+    bx = msg.get("x")
+    by = msg.get("y")
+    if bx is not None and by is not None:
+        pet_data["buddy_pos"] = [int(bx), int(by)]
+        save_pet_state(pet_data)
+
+
 @app.on_message("theme")
 def on_theme(msg):
     if "dark" in msg:
@@ -1215,6 +1276,7 @@ def on_page_open(_):
 @app.on_message("shutdown")
 def on_shutdown(_):
     shared["stop"] = True
+    buddy.stop()
     sync_derived_fields(pet_data, state=runtime["state"])
     save_pet_state(pet_data)
 
@@ -1242,5 +1304,8 @@ def anim_tick():
 app.every(0.085, anim_tick)
 _refresh_state()
 draw(force_page=True)
+if not os.environ.get("NOTCHPET_NO_BUDDY"):
+    buddy.set_visible(bool(pet_data["toggles"].get("notch_buddy", True)))
+    buddy.start()
 threading.Thread(target=sensor_loop, daemon=True).start()
 app.run()

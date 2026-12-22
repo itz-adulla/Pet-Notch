@@ -34,6 +34,7 @@ DEFAULT_REACTION_TOGGLES = {
     "hydrate": True,
     "costumes": True,
     "pill_badge": True,
+    "notch_buddy": True,
     "dance": True,
     "hot": True,
     "focus": True,
