@@ -66,6 +66,21 @@ SPECIES_CATALOG = {
 }
 
 
+def _milestone_value(pet_data, key):
+    """Computes combined milestone progress across all animal profiles."""
+    profiles = pet_data.get("pet_profiles")
+    if isinstance(profiles, dict) and profiles:
+        cur_sp = pet_data.get("species", "cat")
+        vals = [
+            float(prof.get(key, 0) or 0)
+            for sp_id, prof in profiles.items()
+            if sp_id != cur_sp and isinstance(prof, dict)
+        ]
+        vals.append(float(pet_data.get(key, 0) or 0))
+        return max(vals) if key == "longest_streak" else sum(vals)
+    return float(pet_data.get(key, 0) or 0)
+
+
 def check_species_unlocks(pet_data):
     """Unlocks any species whose milestone has been reached. Returns newly unlocked IDs."""
     unlocked = list(pet_data.get("unlocked_species") or ["cat"])
@@ -79,7 +94,7 @@ def check_species_unlocks(pet_data):
         meta = SPECIES_CATALOG[sid]
         key = meta["unlock_key"]
         target = meta["unlock_target"]
-        if key is None or float(pet_data.get(key, 0) or 0) >= target:
+        if key is None or _milestone_value(pet_data, key) >= target:
             unlocked.append(sid)
             newly_unlocked.append(sid)
 
@@ -97,7 +112,7 @@ def species_progress_text(species_id, pet_data):
         return "Unlocked"
     key = meta["unlock_key"]
     target = meta["unlock_target"]
-    cur = float(pet_data.get(key, 0) or 0)
+    cur = _milestone_value(pet_data, key)
     if key == "longest_streak":
         return f"Unlock: 3-day streak ({min(int(cur), target)}/{target}d)"
     if key == "total_focus_minutes":

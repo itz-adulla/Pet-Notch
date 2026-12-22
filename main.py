@@ -69,13 +69,20 @@ def _days_between(older_iso, newer_iso):
         return 0
 
 
-def _fresh_stats(name="Cat", muted=False, toggles=None):
+_PER_ANIMAL_KEYS = (
+    "name", "custom_name", "birth_date", "age_days", "xp", "stage",
+    "current_mood", "total_focus_minutes", "today_date", "today_active_minutes",
+    "last_qualified_date", "current_streak", "longest_streak",
+    "total_pets", "treats_fed", "play_sessions", "last_seen", "last_care_ts",
+)
+
+
+def _fresh_animal_stats(species="cat", name=None, custom_name=False):
     today = _today_iso()
+    default_nm = SPECIES_CATALOG.get(species, SPECIES_CATALOG["cat"])["label"]
     return {
-        "name": name,
-        "custom_name": False,
-        "species": "cat",
-        "unlocked_species": ["cat"],
+        "name": name if (custom_name and name) else default_nm,
+        "custom_name": bool(custom_name and name),
         "birth_date": today,
         "age_days": 0,
         "xp": 0,
@@ -92,10 +99,57 @@ def _fresh_stats(name="Cat", muted=False, toggles=None):
         "play_sessions": 0,
         "last_seen": today,
         "last_care_ts": time.time(),
+    }
+
+
+def _fresh_stats(name="Cat", muted=False, toggles=None, species="cat"):
+    prof = _fresh_animal_stats(species=species, name=name, custom_name=(name != SPECIES_CATALOG.get(species, SPECIES_CATALOG["cat"])["label"]))
+    data = {
+        "species": species,
+        "unlocked_species": ["cat"],
+        "pet_profiles": {species: dict(prof)},
         "focus_minutes": 25,
         "muted": muted,
         "toggles": dict(toggles or DEFAULT_REACTION_TOGGLES),
     }
+    data.update(prof)
+    return data
+
+
+def _save_active_profile(data):
+    """Stores the active animal's stats into data['pet_profiles'][species]."""
+    sp = data.get("species", "cat")
+    profiles = data.setdefault("pet_profiles", {})
+    profiles[sp] = {k: data[k] for k in _PER_ANIMAL_KEYS if k in data}
+
+
+def _load_profile_into_active(data, species):
+    """Loads species' separate stats from pet_profiles (creating fresh if new)."""
+    profiles = data.setdefault("pet_profiles", {})
+    prof = profiles.get(species)
+    if not isinstance(prof, dict):
+        prof = _fresh_animal_stats(species=species)
+        profiles[species] = dict(prof)
+    else:
+        base_prof = _fresh_animal_stats(species=species)
+        for k in _PER_ANIMAL_KEYS:
+            if k in prof and prof[k] is not None:
+                base_prof[k] = prof[k]
+        if not base_prof.get("custom_name"):
+            base_prof["name"] = SPECIES_CATALOG.get(species, SPECIES_CATALOG["cat"])["label"]
+        prof = base_prof
+        profiles[species] = dict(prof)
+    data["species"] = species
+    for k in _PER_ANIMAL_KEYS:
+        data[k] = prof[k]
+
+
+def _switch_active_profile(data, new_species):
+    """Saves current animal's stats and switches to new_species' separate stats."""
+    _save_active_profile(data)
+    _load_profile_into_active(data, new_species)
+    roll_day_and_streaks(data)
+    sync_derived_fields(data, state=runtime.get("state", "idle") if "runtime" in globals() else "idle")
 
 
 def load_pet_state():
@@ -105,13 +159,7 @@ def load_pet_state():
         with open(STATE_FILE, encoding="utf-8") as f:
             raw = json.load(f)
         if isinstance(raw, dict):
-            for key in (
-                "name", "custom_name", "species", "unlocked_species", "birth_date", "xp", "total_focus_minutes",
-                "today_date", "today_active_minutes", "last_qualified_date",
-                "current_streak", "longest_streak", "total_pets",
-                "treats_fed", "play_sessions", "last_seen", "last_care_ts",
-                "focus_minutes", "muted",
-            ):
+            for key in ("species", "unlocked_species", "focus_minutes", "muted", *_PER_ANIMAL_KEYS):
                 if key in raw and raw[key] is not None:
                     base[key] = raw[key]
             if "custom_name" not in raw:
@@ -127,6 +175,15 @@ def load_pet_state():
                 for tk in DEFAULT_REACTION_TOGGLES:
                     if tk in raw["toggles"]:
                         base["toggles"][tk] = bool(raw["toggles"][tk])
+            if isinstance(raw.get("pet_profiles"), dict):
+                base["pet_profiles"] = dict(raw["pet_profiles"])
+                cur_sp = base.get("species", "cat")
+                if cur_sp in base["pet_profiles"] and isinstance(base["pet_profiles"][cur_sp], dict):
+                    _load_profile_into_active(base, cur_sp)
+                else:
+                    _save_active_profile(base)
+            else:
+                _save_active_profile(base)
     except (OSError, ValueError):
         pass
     sync_derived_fields(base)
@@ -151,6 +208,7 @@ def sync_derived_fields(data, state="idle"):
 
 def save_pet_state(data):
     """Atomically writes state.json to FENN_DATA_DIR."""
+    _save_active_profile(data)
     tmp = STATE_FILE + ".tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as f:
@@ -990,15 +1048,14 @@ def on_event(msg):
     elif eid == "act_reset_cancel" and kind == "click":
         runtime["reset_armed"] = False
     elif eid == "act_reset_confirm" and kind == "click":
+        cur_sp = pet_data.get("species", "cat")
+        sp_lbl = SPECIES_CATALOG.get(cur_sp, SPECIES_CATALOG["cat"])["label"]
         keep_custom = bool(pet_data.get("custom_name", False))
-        keep_name = (pet_data.get("name") or "Cat") if keep_custom else "Cat"
-        keep_muted = bool(pet_data.get("muted", False))
-        keep_toggles = dict(pet_data.get("toggles", DEFAULT_REACTION_TOGGLES))
-        keep_focus_m = int(pet_data.get("focus_minutes", 25))
-        pet_data.clear()
-        pet_data.update(_fresh_stats(name=keep_name, muted=keep_muted, toggles=keep_toggles))
-        pet_data["custom_name"] = keep_custom
-        pet_data["focus_minutes"] = keep_focus_m
+        keep_name = (pet_data.get("name") or sp_lbl) if keep_custom else sp_lbl
+        fresh = _fresh_animal_stats(species=cur_sp, name=keep_name, custom_name=keep_custom)
+        for k in _PER_ANIMAL_KEYS:
+            pet_data[k] = fresh[k]
+        pet_data.setdefault("pet_profiles", {})[cur_sp] = dict(fresh)
         runtime["focus_active"] = False
         runtime["reset_armed"] = False
         runtime["active_xp_bucket"] = 0.0
@@ -1027,13 +1084,16 @@ def on_event(msg):
         if sid in SPECIES_CATALOG:
             unlocked_set = set(pet_data.get("unlocked_species") or ["cat"])
             if sid in unlocked_set:
-                pet_data["species"] = sid
-                if not pet_data.get("custom_name"):
-                    pet_data["name"] = SPECIES_CATALOG[sid]["label"]
+                if sid != pet_data.get("species", "cat"):
+                    _switch_active_profile(pet_data, sid)
                     runtime["name_draft"] = None
+                    runtime["reset_armed"] = False
+                    runtime["active_xp_bucket"] = 0.0
+                    runtime["continuous_active_sec"] = 0.0
+                    _refresh_state()
+                    save_pet_state(pet_data)
                 runtime["locked_hint"] = ""
                 runtime["locked_hint_until"] = 0.0
-                save_pet_state(pet_data)
             else:
                 runtime["locked_hint"] = species_progress_text(sid, pet_data)
                 runtime["locked_hint_until"] = time.monotonic() + 5.0
