@@ -33,7 +33,6 @@ DEFAULT_REACTION_TOGGLES = {
     "charging": True,
     "hydrate": True,
     "costumes": True,
-    "pill_badge": True,
     "dance": True,
     "hot": True,
     "focus": True,
