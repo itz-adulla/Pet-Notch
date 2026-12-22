@@ -44,7 +44,10 @@ def _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=None, compact=False
 
     costume_id = pose.get("costume")
     if costume_id:
+        s0 = len(shapes)
         add_event_costume(shapes, costume_id, hx, hy, hr, s, breath=pose["breath"], compact=compact, species=species)
+        return (s0, len(shapes))
+    return None
 
 
 def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted):
@@ -138,10 +141,13 @@ def _invert_hex(col):
     return col
 
 
-def _apply_theme(shapes, dark=True):
+def _apply_theme(shapes, dark=True, skip_range=None):
     if dark:
         return shapes
-    for sh in shapes:
+    s_lo, s_hi = skip_range if skip_range else (-1, -1)
+    for idx, sh in enumerate(shapes):
+        if s_lo <= idx < s_hi:
+            continue
         for key in ("fill", "stroke", "color"):
             if key in sh:
                 sh[key] = _invert_hex(sh[key])
@@ -160,7 +166,7 @@ def render_compact_cat(w, h, pose, muted=False, equipped_hat=None,
 
     shapes = []
     draw_species_body(shapes, species, w * 0.5, h * 0.6, h, hx, hy, hr, s, 1.0, pose, compact=True)
-    _add_headpiece(shapes, hx, hy_hat, hr, s, pose, equipped_hat=equipped_hat, compact=True, species=species)
+    skip_range = _add_headpiece(shapes, hx, hy_hat, hr, s, pose, equipped_hat=equipped_hat, compact=True, species=species)
 
     if not muted and pose["state"] == "love":
         add_vector_heart(shapes, hx + hr * 0.85, hy - hr * 0.85, 3.8 * s)
@@ -170,7 +176,7 @@ def render_compact_cat(w, h, pose, muted=False, equipped_hat=None,
     if name_tag and name_tag_alpha > 0.02:
         add_name_tag(shapes, w, name_tag, s=s, alpha=name_tag_alpha)
 
-    _apply_theme(shapes, dark=dark)
+    _apply_theme(shapes, dark=dark, skip_range=skip_range)
     return fenn.canvas(h, shapes, width=w, id=canvas_id, tooltip=tooltip)
 
 
@@ -212,7 +218,7 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     draw_species_body(shapes, species, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, compact=False)
 
     # 6. Single optional headpiece (white santa cap on sleep > seasonal costume)
-    _add_headpiece(shapes, hx, hy_hat, hr, s, pose, equipped_hat=equipped_hat, compact=False, species=species)
+    skip_range = _add_headpiece(shapes, hx, hy_hat, hr, s, pose, equipped_hat=equipped_hat, compact=False, species=species)
 
     # 7. Species special ability effects (Purr / Wag / Hop / Slide / Spook), plug, treat & yarn
     ab = pose.get("purr_intensity", 0.0)
@@ -243,5 +249,5 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     if name_tag and name_tag_alpha > 0.02:
         add_name_tag(shapes, w, name_tag, s=s, alpha=name_tag_alpha)
 
-    _apply_theme(shapes, dark=dark)
+    _apply_theme(shapes, dark=dark, skip_range=skip_range)
     return fenn.canvas(h, shapes, width=w, id=canvas_id, tooltip=tooltip)
