@@ -394,18 +394,50 @@ def _resolved_costume():
     return ev["id"] if ev else None
 
 
+_SPECIES_GLYPH = {
+    "cat": "cat",
+    "dog": "dog",
+    "bunny": "rabbit",
+    "penguin": "bird",
+    "ghost": "ghost",
+}
+
+_STATE_GLYPH = {
+    "sleep": "moon",
+    "night": "moon",
+    "love": "heart",
+    "dance": "music-note",
+    "hot": "flame",
+    "charging": "lightning",
+    "battery_full": "battery-full",
+    "hydrate": "drop",
+    "meeting": "phone",
+    "tired": "battery-low",
+}
+
+
 def _sync_pill_badge():
-    """Mirrors Focus countdown onto Fenn's collapsed pill cleanly (no flicker)."""
+    """Mirrors Focus ring or live pet glyph onto Fenn's collapsed notch pill cleanly."""
     if runtime["focus_active"]:
         rem = max(0.0, runtime["focus_ends_at"] - time.time())
         tot = max(60.0, float(runtime.get("focus_total_sec", 25 * 60.0)))
         frac = round(max(0.0, min(1.0, 1.0 - rem / tot)), 2)
         rem_m = max(1, int((rem + 59.0) // 60.0))
         lbl = f"{rem_m}m"
-        cur = (frac, lbl)
+        cur = ("ring", frac, lbl)
         if cur != runtime["last_badge"]:
             runtime["last_badge"] = cur
             app.badge_ring(frac, lbl)
+        return
+
+    if pet_data["toggles"].get("pill_badge", True):
+        st = runtime.get("state", "idle")
+        sp = pet_data.get("species", "cat")
+        glyph_name = _STATE_GLYPH.get(st) or _SPECIES_GLYPH.get(sp, "cat")
+        cur = ("glyph", glyph_name)
+        if cur != runtime["last_badge"]:
+            runtime["last_badge"] = cur
+            app.badge_glyph(glyph_name)
     elif runtime["last_badge"] is not None:
         runtime["last_badge"] = None
         app.clear_badge()
@@ -745,6 +777,7 @@ def build_page_view(pose):
             ("hydrate", "Hydrate / Break nudge"),
             ("charging", "Plug-in / Full battery"),
             ("costumes", "Monthly costumes (±5d)"),
+            ("pill_badge", "Notch pill icon"),
             ("dance", "Dance (music)"),
             ("hot", "Hot (CPU >= 85%)"),
             ("focus", "Focus (timer)"),
