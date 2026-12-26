@@ -234,7 +234,7 @@ def draw_dog_body(shapes, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, comp
         shapes.append(fenn.circle(_r(nx), _r(ny + 1.8 * s), _r(1.2 * s * (0.65 + 0.35 * pose["pant"])), fill=BLACK))
         # Cute little white tongue with thin outline
         shapes.append(fenn.circle(_r(nx), _r(ny + 2.55 * s), _r(0.95 * s), fill=WHITE, stroke=BLACK, width=thin))
-    elif st == "eat" and pose.get("eat_prog", 0.5) < 0.82:
+    elif st in ("eat", "watching") and pose.get("eat_prog", 0.5) < 0.82:
         shapes.append(fenn.circle(_r(nx), _r(ny + 1.7 * s), _r(1.25 * s * (0.35 + 0.65 * pose["chomp"])), fill=BLACK))
     elif st == "night" and pose["yawn"] > 0.45:
         shapes.append(fenn.circle(_r(nx), _r(ny + 1.7 * s), _r(1.2 * s * pose["yawn"]), fill=BLACK))
@@ -298,7 +298,7 @@ def draw_bunny_body(shapes, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, co
     mw = max(0.85, 1.0 * s)
     if (st == "hot" or pose.get("play_tired")) and pose["pant"] > 0.25:
         shapes.append(fenn.circle(_r(nx), _r(ny + 1.5 * s), _r(1.1 * s * (0.65 + 0.35 * pose["pant"])), fill=BLACK))
-    elif st == "eat" and pose.get("eat_prog", 0.5) < 0.82:
+    elif st in ("eat", "watching") and pose.get("eat_prog", 0.5) < 0.82:
         shapes.append(fenn.circle(_r(nx), _r(ny + 1.45 * s), _r(1.2 * s * (0.35 + 0.65 * pose["chomp"])), fill=BLACK))
     elif st == "night" and pose["yawn"] > 0.45:
         shapes.append(fenn.circle(_r(nx), _r(ny + 1.5 * s), _r(1.15 * s * pose["yawn"]), fill=BLACK))
@@ -358,7 +358,7 @@ def draw_penguin_body(shapes, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, 
     beak_open = 0.0
     if (st == "hot" or pose.get("play_tired")) and pose["pant"] > 0.25:
         beak_open = 0.9 * s * pose["pant"]
-    elif st == "eat" and pose.get("eat_prog", 0.5) < 0.82:
+    elif st in ("eat", "watching") and pose.get("eat_prog", 0.5) < 0.82:
         beak_open = 1.0 * s * pose["chomp"]
     elif st == "night" and pose["yawn"] > 0.45:
         beak_open = 1.0 * s * pose["yawn"]
@@ -431,7 +431,7 @@ def draw_ghost_body(shapes, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, co
     my = eye_y + 2.5 * s
     if (st == "hot" or pose.get("play_tired")) and pose["pant"] > 0.25:
         shapes.append(fenn.circle(_r(nx), _r(my), _r(1.25 * s * (0.65 + 0.35 * pose["pant"])), fill=BLACK))
-    elif st == "eat" and pose.get("eat_prog", 0.5) < 0.82:
+    elif st in ("eat", "watching") and pose.get("eat_prog", 0.5) < 0.82:
         shapes.append(fenn.circle(_r(nx), _r(my), _r(1.3 * s * (0.35 + 0.65 * pose["chomp"])), fill=BLACK))
     elif st == "night" and pose["yawn"] > 0.45:
         shapes.append(fenn.circle(_r(nx), _r(my), _r(1.25 * s * pose["yawn"]), fill=BLACK))

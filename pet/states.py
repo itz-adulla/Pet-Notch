@@ -19,6 +19,8 @@ ALL_STATES = (
     "charging",
     "battery_full",
     "hydrate",
+    "watching",
+    "gaming",
 )
 
 STAGE_THRESHOLDS = (
@@ -33,6 +35,7 @@ DEFAULT_REACTION_TOGGLES = {
     "charging": True,
     "hydrate": True,
     "costumes": True,
+    "screen_aware": True,
     "dance": True,
     "hot": True,
     "focus": True,
@@ -59,6 +62,8 @@ MOOD_LABELS = {
     "charging": "Charging",
     "battery_full": "Charged",
     "hydrate": "Hydrate",
+    "watching": "Watching",
+    "gaming": "Gaming",
 }
 
 
@@ -126,18 +131,25 @@ class PetStateMachine:
         plugged = bool(sensors_data.get("plugged_in", True))
         media_playing = bool(sensors_data.get("media_playing", False))
         is_coding = bool(sensors_data.get("is_coding", False))
+        is_watching = bool(sensors_data.get("is_watching", False))
+        is_gaming = bool(sensors_data.get("is_gaming", False))
+        screen_on = toggles.get("screen_aware", True)
         hour = dt.datetime.now().hour
 
         # 4. Low battery (< 20% and unplugged) -> tired
         if toggles.get("tired", True) and bat is not None and not plugged and bat < 20:
             return "tired"
 
-        # 5. Music / media playing -> dance
+        # 5. Watching YouTube / Netflix / Movies -> popcorn (takes priority over generic media dance)
+        if screen_on and is_watching:
+            return "watching"
+
+        # 6. Music / media playing -> dance
         if toggles.get("dance", True) and media_playing:
             return "dance"
 
-        # 6. CPU sustained >= 85% -> hot
-        if toggles.get("hot", True) and cpu >= 85.0:
+        # 7. CPU sustained >= 85% -> hot (unless gaming, which shows headset + sweat)
+        if toggles.get("hot", True) and cpu >= 85.0 and not (screen_on and is_gaming):
             if self.hot_since == 0.0:
                 self.hot_since = now
             if now - self.hot_since >= 8.0:
@@ -145,7 +157,11 @@ class PetStateMachine:
         else:
             self.hot_since = 0.0
 
-        # 7. Focus session running (manual timer or optional IDE window)
+        # 8. Gaming -> gaming headset (sweats if CPU >= 70%)
+        if screen_on and is_gaming:
+            return "gaming"
+
+        # 9. Focus session running (manual timer or optional IDE window)
         if toggles.get("focus", True):
             if focus_active or (toggles.get("window_focus", True) and is_coding):
                 return "focus"

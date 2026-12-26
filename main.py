@@ -278,6 +278,8 @@ _SHORT_MOOD = {
     "Charging": "Chrg",
     "Charged": "Full",
     "Hydrate": "Sip",
+    "Watching": "Watch",
+    "Gaming": "Game",
 }
 
 _MOOD_ICON = {
@@ -296,6 +298,8 @@ _MOOD_ICON = {
     "Charging": "lightning",
     "Charged": "battery-full",
     "Hydrate": "drop",
+    "Watching": "sparkle",
+    "Gaming": "flame",
 }
 
 runtime = {
@@ -347,6 +351,8 @@ runtime = {
         "media_backend": "none",
         "window_title": "",
         "is_coding": False,
+        "is_watching": False,
+        "is_gaming": False,
         "is_meeting": False,
     },
 }
@@ -597,7 +603,12 @@ def build_page_view(pose):
     bat = sdata.get("battery_percent")
     plugged = bool(sdata.get("plugged_in", True))
     pwr_str = f"Bat {bat}%" + (" ⚡" if plugged else "") if bat is not None else "AC"
-    ctx_tag = "In Call" if runtime["state"] == "meeting" else ("Coding" if sdata.get("is_coding") else "")
+    ctx_tag = (
+        "In Call" if runtime["state"] == "meeting"
+        else ("Gaming" if runtime["state"] == "gaming"
+              else ("Watching" if runtime["state"] == "watching"
+                    else ("Coding" if sdata.get("is_coding") else "")))
+    )
     pulse_str = f"CPU {cpu_pct}% · {pwr_str}" + (f" · {ctx_tag}" if ctx_tag else "")
 
     hero_children = [
@@ -745,6 +756,7 @@ def build_page_view(pose):
             ("hydrate", "Hydrate / Break nudge"),
             ("charging", "Plug-in / Full battery"),
             ("costumes", "Monthly costumes (±5d)"),
+            ("screen_aware", "Screen-aware props"),
             ("dance", "Dance (music)"),
             ("hot", "Hot (CPU >= 85%)"),
             ("focus", "Focus (timer)"),
@@ -816,6 +828,10 @@ def build_page_view(pose):
 
 def draw(force_page=False):
     pose = animator.step(species=pet_data.get("species", "cat"))
+    sdata = runtime["sensors"]
+    screen_on = pet_data["toggles"].get("screen_aware", True)
+    pose["coding_glasses"] = bool(screen_on and sdata.get("is_coding"))
+    pose["gaming_hot"] = bool(float(sdata.get("cpu_percent", 0.0)) >= 70.0)
     tile_node = build_tile_view(pose)
     tile_str = json.dumps(tile_node, sort_keys=True)
     if tile_str != last_sent["tile"]:
@@ -860,6 +876,8 @@ def sensor_loop():
                 "media_backend": med["backend"],
                 "window_title": win["title"],
                 "is_coding": win["is_coding"],
+                "is_watching": win["is_watching"],
+                "is_gaming": win["is_gaming"],
                 "is_meeting": is_meet,
             })
         except Exception as exc:

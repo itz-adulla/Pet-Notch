@@ -10,6 +10,33 @@ CODING_EXES = {
     "windowsterminal.exe", "wt.exe", "powershell.exe", "cmd.exe",
 }
 
+VIDEO_EXES = {
+    "vlc.exe", "mpv.exe", "mpc-hc64.exe", "mpc-hc.exe",
+    "potplayermini64.exe", "potplayermini.exe", "video.ui.exe",
+}
+
+VIDEO_TITLE_KEYWORDS = (
+    "youtube", "netflix", "twitch", "disney+", "prime video",
+    "hulu", "crunchyroll", "plex", "vimeo",
+)
+
+GAME_EXES = {
+    "minecraft.exe", "javaw.exe", "robloxplayerbeta.exe", "valorant-win64-shipping.exe",
+    "fortniteclient-win64-shipping.exe", "cs2.exe", "dota2.exe", "eldenring.exe",
+    "cyberpunk2077.exe", "witcher3.exe", "gta5.exe", "rocketleague.exe",
+    "r5apex.exe", "overwatch.exe", "genshinimpact.exe", "starrail.exe",
+    "terraria.exe", "stardew valley.exe", "hollow_knight.exe", "hades.exe",
+    "hades2.exe", "balatro.exe", "helldivers2.exe", "palworld-win64-shipping.exe",
+}
+
+_NON_GAME_EXES = CODING_EXES | VIDEO_EXES | {
+    "explorer.exe", "fenn.exe", "chrome.exe", "msedge.exe", "firefox.exe",
+    "brave.exe", "opera.exe", "vivaldi.exe", "arc.exe", "discord.exe",
+    "slack.exe", "teams.exe", "ms-teams.exe", "zoom.exe", "spotify.exe",
+    "notion.exe", "obsidian.exe", "notepad.exe", "applicationframehost.exe",
+    "shellexperiencehost.exe", "searchhost.exe", "taskmgr.exe", "dwm.exe",
+}
+
 
 def _exe_from_pid(pid):
     kernel32 = ctypes.windll.kernel32
@@ -26,13 +53,25 @@ def _exe_from_pid(pid):
         kernel32.CloseHandle(handle)
 
 
+def _is_fullscreen(user32, hwnd):
+    try:
+        rc = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rc)):
+            return False
+        sw = user32.GetSystemMetrics(0)
+        sh = user32.GetSystemMetrics(1)
+        return (rc.right - rc.left) >= (sw - 4) and (rc.bottom - rc.top) >= (sh - 4)
+    except Exception:
+        return False
+
+
 def read_active_window():
-    """Returns {title: str, exe: str, is_coding: bool}, failing silently."""
+    """Returns {title, exe, is_coding, is_watching, is_gaming}, failing silently."""
     try:
         user32 = ctypes.windll.user32
         hwnd = user32.GetForegroundWindow()
         if not hwnd or hwnd == user32.GetShellWindow():
-            return {"title": "", "exe": "", "is_coding": False}
+            return {"title": "", "exe": "", "is_coding": False, "is_watching": False, "is_gaming": False}
         length = user32.GetWindowTextLengthW(hwnd)
         title = ""
         if length > 0:
@@ -42,10 +81,18 @@ def read_active_window():
         pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         exe = _exe_from_pid(pid.value) if pid.value else ""
+        t_low = title.lower()
+        is_coding = exe in CODING_EXES
+        is_watching = (exe in VIDEO_EXES) or any(k in t_low for k in VIDEO_TITLE_KEYWORDS)
+        is_gaming = (exe in GAME_EXES) or (
+            bool(exe) and exe not in _NON_GAME_EXES and not is_watching and _is_fullscreen(user32, hwnd)
+        )
         return {
             "title": title,
             "exe": exe,
-            "is_coding": exe in CODING_EXES,
+            "is_coding": is_coding,
+            "is_watching": is_watching,
+            "is_gaming": is_gaming,
         }
     except Exception:
-        return {"title": "", "exe": "", "is_coding": False}
+        return {"title": "", "exe": "", "is_coding": False, "is_watching": False, "is_gaming": False}

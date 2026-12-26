@@ -327,6 +327,68 @@ def add_lightning_bolt(shapes, cx, cy, s, alpha=1.0):
     ], fill=col))
 
 
+def add_reading_glasses(shapes, hx, hy, hr, s, cur_x=0.0):
+    """Tiny crisp reading glasses for VS Code / Terminal / Coding focus."""
+    thin = _thin(s)
+    eye_y = hy - hr * 0.02
+    sep = hr * 0.44
+    r = 1.95 * s
+    for side in (-1, 1):
+        ex = hx + side * sep + cur_x * 0.6
+        shapes.append(fenn.circle(_r(ex), _r(eye_y), _r(r), stroke=BLACK, width=thin))
+    # Bridge connecting the two lenses
+    shapes.append(fenn.line([
+        [_r(hx - sep + r + cur_x * 0.6), _r(eye_y - 0.15 * s)],
+        [_r(hx + sep - r + cur_x * 0.6), _r(eye_y - 0.15 * s)],
+    ], color=BLACK, width=thin))
+
+
+def add_gaming_headset(shapes, hx, hy, hr, s):
+    """Sleek gaming headset (band + ear cup + mic boom) for Games."""
+    thin = _thin(s)
+    # Headband arc just above the head
+    shapes.append(fenn.arc(_r(hx), _r(hy), _r(hr * 1.04), -48, 48, color=BLACK, width=_r(max(1.3, 1.7 * s))))
+    shapes.append(fenn.arc(_r(hx), _r(hy), _r(hr * 1.04), -46, 46, color=WHITE, width=_r(max(0.8, 1.05 * s))))
+    # Single side ear cup + mic boom on right side
+    cup_x = hx + hr * 1.02
+    cup_y = hy + 0.2 * s
+    shapes.append(fenn.circle(_r(cup_x), _r(cup_y), _r(2.05 * s), fill=WHITE, stroke=BLACK, width=thin))
+    shapes.append(fenn.line([
+        [_r(cup_x), _r(cup_y + 1.5 * s)],
+        [_r(cup_x - 1.2 * s), _r(cup_y + 3.2 * s)],
+        [_r(hx + hr * 0.35), _r(cup_y + 3.4 * s)],
+    ], color=BLACK, width=_r(max(0.9, 1.1 * s))))
+
+
+def add_popcorn_bucket(shapes, bx, bottom_y, s, phase):
+    """Tiny striped popcorn bucket with fluffy popcorn puffs for watching videos."""
+    thin = _thin(s)
+    px = bx + 8.8 * s
+    py = bottom_y - 2.6 * s
+    bw_top = 2.6 * s
+    bw_bot = 1.9 * s
+    bh = 4.2 * s
+    # Fluffy popcorn puffs on top
+    bob = math.sin(phase * 6.0) * 0.25 * s
+    for dx, dy, pr in ((-1.2, -0.4, 1.05), (0.0, -0.9, 1.15), (1.2, -0.35, 1.0)):
+        shapes.append(fenn.circle(_r(px + dx * s), _r(py - bh * 0.5 + dy * s + bob), _r(pr * s), fill=WHITE, stroke=BLACK, width=thin))
+    # Striped bucket trapezoid
+    pts = [
+        [_r(px - bw_top), _r(py - bh * 0.5)],
+        [_r(px + bw_top), _r(py - bh * 0.5)],
+        [_r(px + bw_bot), _r(py + bh * 0.5)],
+        [_r(px - bw_bot), _r(py + bh * 0.5)],
+    ]
+    shapes.append(fenn.polygon(pts, fill=WHITE))
+    shapes.append(fenn.line(pts, color=BLACK, width=thin, closed=True))
+    # Two vertical stripes on bucket
+    for sf in (-0.42, 0.42):
+        shapes.append(fenn.line([
+            [_r(px + sf * bw_top), _r(py - bh * 0.46)],
+            [_r(px + sf * bw_bot), _r(py + bh * 0.46)],
+        ], color=BLACK, width=_r(max(0.65, 0.75 * s))))
+
+
 def add_yarn_ball(shapes, w, h, s, play):
     """Tiny pure-white yarn ball with thin black rotating strand lines & squash bounce."""
     if not play:
@@ -419,7 +481,7 @@ def add_face_cutouts(shapes, hx, hy, hr, s, pose):
     mw = max(0.85, 1.0 * s)
     if (st == "hot" or pose.get("play_tired")) and pose["pant"] > 0.25:
         shapes.append(fenn.circle(_r(nx), _r(ny + 1.7 * s), _r(1.15 * s * (0.65 + 0.35 * pose["pant"])), fill=BLACK))
-    elif st == "eat" and pose.get("eat_prog", 0.5) < 0.82:
+    elif st in ("eat", "watching") and pose.get("eat_prog", 0.5) < 0.82:
         shapes.append(fenn.circle(_r(nx), _r(ny + 1.6 * s), _r(1.25 * s * (0.35 + 0.65 * pose["chomp"])), fill=BLACK))
     elif st == "night" and pose["yawn"] > 0.45:
         shapes.append(fenn.circle(_r(nx), _r(ny + 1.7 * s), _r(1.2 * s * pose["yawn"]), fill=BLACK))

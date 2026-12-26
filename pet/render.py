@@ -11,10 +11,13 @@ from pet.shapes import (
     _white_alpha,
     add_charging_plug,
     add_fish_treat,
+    add_gaming_headset,
     add_lightning_bolt,
     add_music_note,
     add_name_tag,
+    add_popcorn_bucket,
     add_purr_lines,
+    add_reading_glasses,
     add_santa_cap,
     add_speech_bubble,
     add_sweat_drop,
@@ -40,6 +43,10 @@ def _add_headpiece(shapes, hx, hy, hr, s, pose, equipped_hat=None, compact=False
     santa_settle = pose.get("santa", 0.0)
     if santa_settle > 0.02:
         add_santa_cap(shapes, hx, hy, hr, s, santa_settle, pose["breath"])
+        return
+
+    if pose.get("state") == "gaming":
+        add_gaming_headset(shapes, hx, hy, hr, s)
         return
 
     costume_id = pose.get("costume")
@@ -85,6 +92,10 @@ def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted):
     elif st == "hot":
         prog = (phase * 1.4) % 1.0
         add_sweat_drop(shapes, hx + hr + 3.2 * s, hy - 3.0 * s + prog * 6.5 * s, 3.8 * s, alpha=1.0 - prog * 0.7)
+
+    elif st == "gaming" and pose.get("gaming_hot"):
+        prog = (phase * 1.3) % 1.0
+        add_sweat_drop(shapes, hx + hr + 3.2 * s, hy - 3.0 * s + prog * 6.5 * s, 3.4 * s, alpha=1.0 - prog * 0.7)
 
     elif st == "tired":
         bx_i = hx + hr + 2.5 * s
@@ -217,8 +228,12 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     # 1-5. Species body, limbs/tail, head/ears, and cut-out face
     draw_species_body(shapes, species, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, compact=False)
 
-    # 6. Single optional headpiece (white santa cap on sleep > seasonal costume)
+    # 6. Single optional headpiece (white santa cap on sleep > gaming headset > seasonal costume)
     skip_range = _add_headpiece(shapes, hx, hy_hat, hr, s, pose, equipped_hat=equipped_hat, compact=False, species=species)
+    if pose.get("state") == "focus" and pose.get("coding_glasses"):
+        add_reading_glasses(shapes, hx, hy_hat, hr, s, cur_x=pose["cursor_x"] * 1.0 * s)
+    if pose.get("state") == "watching":
+        add_popcorn_bucket(shapes, bx, bottom_y, s, pose["phase"])
 
     # 7. Species special ability effects (Purr / Wag / Hop / Slide / Spook), plug, treat & yarn
     ab = pose.get("purr_intensity", 0.0)

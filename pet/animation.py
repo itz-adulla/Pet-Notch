@@ -53,6 +53,8 @@ _STATE_POSES = {
     "charging": {"curl": 0.0, "body_y": 0.3, "head_y": 0.4, "ear_droop": 0.0, "eye_open": 0.40, "tail_amp": 0.50, "tail_speed": 1.8, "santa": 0.0},
     "battery_full": {"curl": 0.0, "body_y": 0.8, "head_y": 1.0, "ear_droop": -0.08, "eye_open": 0.20, "tail_amp": 0.85, "tail_speed": 3.0, "santa": 0.0},
     "hydrate": {"curl": 0.0, "body_y": -0.5, "head_y": -0.6, "ear_droop": -0.06, "eye_open": 0.30, "tail_amp": 0.90, "tail_speed": 3.2, "santa": 0.0},
+    "watching": {"curl": 0.0, "body_y": 0.2, "head_y": 0.3, "ear_droop": 0.0, "eye_open": 0.92, "tail_amp": 0.45, "tail_speed": 1.6, "santa": 0.0},
+    "gaming": {"curl": 0.0, "body_y": 0.3, "head_y": 0.5, "ear_droop": -0.05, "eye_open": 0.95, "tail_amp": 0.95, "tail_speed": 4.5, "santa": 0.0},
 }
 
 
@@ -133,7 +135,7 @@ class PetAnimator:
             return True
         if self.to_state == "meeting":
             return (now - self.state_entered_at) < 2.8
-        return self.to_state in ("dance", "love", "wake", "eat", "hot", "focus", "charging", "battery_full", "hydrate")
+        return self.to_state in ("dance", "love", "wake", "eat", "hot", "focus", "charging", "battery_full", "hydrate", "watching", "gaming")
 
     def recommended_interval(self):
         """Adaptive tick interval: ~30 fps when moving, ~4-6 fps when calm/sleeping/meeting."""
@@ -236,7 +238,7 @@ class PetAnimator:
         dance_sway = math.sin(self.phase * 6.2) if st == "dance" else 0.0
         dance_hop = abs(math.sin(self.phase * 6.2)) if st == "dance" else 0.0
         wake_hop = abs(math.sin(self.phase * 7.5)) if st in ("wake", "hydrate") else 0.0
-        chomp = (0.5 + 0.5 * math.sin(self.phase * 12.0)) if st == "eat" else 0.0
+        chomp = (0.5 + 0.5 * math.sin(self.phase * (12.0 if st == "eat" else 7.5))) if st in ("eat", "watching") else 0.0
         pant = (0.5 + 0.5 * math.sin(self.phase * 9.0)) if (st == "hot" or play_snap["tired"]) else 0.0
         yawn = (0.5 + 0.5 * math.sin(self.phase * 2.2)) if st == "night" else 0.0
         ab = self.purr_intensity if self.purr_intensity > 0.05 else 0.0
