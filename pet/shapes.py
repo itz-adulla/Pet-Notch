@@ -389,6 +389,76 @@ def add_popcorn_bucket(shapes, bx, bottom_y, s, phase):
         ], color=BLACK, width=_r(max(0.65, 0.75 * s))))
 
 
+def add_hard_hat(shapes, hx, hy, hr, s):
+    """Tiny safety hard hat for .zip / .exe snack drops."""
+    thin = _thin(s)
+    brim_y = hy - hr * 0.78
+    cw = hr * 0.48
+    shapes.append(fenn.circle(_r(hx), _r(brim_y - 0.6 * s), _r(cw), fill=WHITE, stroke=BLACK, width=thin))
+    shapes.append(fenn.line([[_r(hx), _r(brim_y - cw - 0.5 * s)], [_r(hx), _r(brim_y - 0.6 * s)]], color=BLACK, width=thin))
+    bw = hr * 1.18
+    shapes.append(fenn.line([[_r(hx - bw * 0.5), _r(brim_y)], [_r(hx + bw * 0.5), _r(brim_y)]], color=BLACK, width=_r(max(1.2, 1.55 * s))))
+    shapes.append(fenn.line([[_r(hx - bw * 0.46), _r(brim_y)], [_r(hx + bw * 0.46), _r(brim_y)]], color=WHITE, width=_r(max(0.7, 0.9 * s))))
+
+
+def add_tab_stack(shapes, hx, hy, hr, s, phase):
+    """Stack of 3 browser tabs squishing the pet during High-RAM panic."""
+    thin = _thin(s)
+    wob = math.sin(phase * 11.0) * 0.4 * s
+    base_y = hy - hr * 0.95
+    for idx in range(3):
+        ty = base_y - idx * 2.1 * s
+        tx = hx - 5.2 * s + wob * (0.4 + idx * 0.3)
+        shapes.append(fenn.rect(_r(tx), _r(ty), _r(10.4 * s), _r(2.0 * s), radius=_r(0.6 * s), fill=WHITE, stroke=BLACK, width=thin))
+        shapes.append(fenn.line([[_r(tx + 8.2 * s), _r(ty + 0.6 * s)], [_r(tx + 9.4 * s), _r(ty + 1.4 * s)]], color=BLACK, width=_r(max(0.6, 0.7 * s))))
+
+
+def add_stop_sign(shapes, bx, bottom_y, s):
+    """Tiny octagonal STOP sign held up in Bossy break-reminder mode."""
+    thin = _thin(s)
+    sx = bx - 9.2 * s
+    sy = bottom_y - 7.8 * s
+    shapes.append(fenn.line([[_r(sx), _r(sy + 2.8 * s)], [_r(sx), _r(bottom_y)]], color=WHITE, width=_r(max(0.9, 1.1 * s))))
+    shapes.append(fenn.circle(_r(sx), _r(sy), _r(4.1 * s), fill=WHITE, stroke=BLACK, width=thin))
+    shapes.append(fenn.label(_r(sx), _r(sy), "STOP", size=max(6, int(round(4.0 * s))), color=BLACK, anchor="center", bold=True))
+
+
+def add_mug_knock(shapes, bx, bottom_y, s, prog):
+    """Tiny mug at tile edge that tips over and falls off."""
+    thin = _thin(s)
+    if prog < 0.45:
+        mx = bx + 11.4 * s
+        my = bottom_y - 2.0 * s
+        shapes.append(fenn.arc(_r(mx + 1.6 * s), _r(my), _r(1.0 * s), 15, 165, color=WHITE, width=_r(max(0.8, 0.9 * s))))
+        shapes.append(fenn.rect(_r(mx - 1.6 * s), _r(my - 1.8 * s), _r(3.2 * s), _r(3.6 * s), radius=_r(0.5 * s), fill=WHITE, stroke=BLACK, width=thin))
+    else:
+        fall = (prog - 0.45) / 0.55
+        mx = bx + (11.4 + fall * 4.5) * s
+        my = bottom_y - 2.0 * s + (fall * fall) * 12.0 * s
+        alpha = max(0.0, 1.0 - fall)
+        if alpha > 0.05:
+            shapes.append(fenn.rect(_r(mx - 1.6 * s), _r(my - 1.8 * s), _r(3.2 * s), _r(3.6 * s), radius=_r(0.5 * s), fill=_white_alpha(alpha), stroke=_black_alpha(alpha), width=thin))
+
+
+def add_dramatic_sparkle(shapes, cx, cy, s, phase, alpha=1.0):
+    """Single dramatic 4-point sparkle for Pet Rock's Exist ability."""
+    if alpha <= 0.04:
+        return
+    col = _white_alpha(alpha)
+    pulse = 1.0 + 0.22 * math.sin(phase * 10.0)
+    r_out = 3.2 * s * pulse
+    r_in = 0.75 * s * pulse
+    for ang in (0.0, math.pi * 0.5):
+        c, sn = math.cos(ang), math.sin(ang)
+        c2, sn2 = math.cos(ang + math.pi * 0.5), math.sin(ang + math.pi * 0.5)
+        shapes.append(fenn.polygon([
+            [_r(cx + c * r_out), _r(cy + sn * r_out)],
+            [_r(cx + c2 * r_in), _r(cy + sn2 * r_in)],
+            [_r(cx - c * r_out), _r(cy - sn * r_out)],
+            [_r(cx - c2 * r_in), _r(cy - sn2 * r_in)],
+        ], fill=col))
+
+
 def add_yarn_ball(shapes, w, h, s, play):
     """Tiny pure-white yarn ball with thin black rotating strand lines & squash bounce."""
     if not play:

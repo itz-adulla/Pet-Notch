@@ -56,6 +56,10 @@ _STATE_POSES = {
     "hydrate": {"curl": 0.0, "body_y": -0.5, "head_y": -0.6, "ear_droop": -0.06, "eye_open": 0.30, "tail_amp": 0.90, "tail_speed": 3.2, "santa": 0.0},
     "watching": {"curl": 0.0, "body_y": 0.2, "head_y": 0.3, "ear_droop": 0.0, "eye_open": 0.92, "tail_amp": 0.45, "tail_speed": 1.6, "santa": 0.0},
     "gaming": {"curl": 0.0, "body_y": 0.3, "head_y": 0.5, "ear_droop": -0.05, "eye_open": 0.95, "tail_amp": 0.95, "tail_speed": 4.5, "santa": 0.0},
+    "ram_panic": {"curl": 0.22, "body_y": 2.4, "head_y": 2.8, "ear_droop": 0.75, "eye_open": 0.65, "tail_amp": 0.35, "tail_speed": 5.0, "santa": 0.0},
+    "zoomies": {"curl": 0.0, "body_y": -1.0, "head_y": -1.4, "ear_droop": -0.1, "eye_open": 1.0, "tail_amp": 1.4, "tail_speed": 8.0, "santa": 0.0},
+    "bossy": {"curl": 0.0, "body_y": 0.0, "head_y": 0.0, "ear_droop": 0.15, "eye_open": 0.55, "tail_amp": 0.25, "tail_speed": 1.2, "santa": 0.0},
+    "mug_knock": {"curl": 0.0, "body_y": 0.2, "head_y": 0.3, "ear_droop": -0.04, "eye_open": 1.0, "tail_amp": 0.85, "tail_speed": 2.8, "santa": 0.0},
 }
 
 
@@ -92,6 +96,7 @@ class PetAnimator:
         self.eat_kind = "plain"
         self.eat_started_at = 0.0
         self.eat_dur = 3.5
+        self.chonk_until = 0.0
         self.active_costume = None
         self.pose = dict(_STATE_POSES["idle"])
 
@@ -99,6 +104,9 @@ class PetAnimator:
         self.eat_kind = kind
         self.eat_started_at = time.monotonic()
         self.eat_dur = max(0.5, float(duration))
+
+    def trigger_chonk(self, duration=10.0):
+        self.chonk_until = time.monotonic() + max(1.0, float(duration))
 
     def toggle_purr(self, duration=PURR_DURATION):
         """Toggle purring; automatically stops after `duration` seconds."""
@@ -128,7 +136,7 @@ class PetAnimator:
             return True
         if abs(self.cursor_smoothed - self.effective_cursor_target) > 0.02:
             return True
-        if self.play.is_moving() or self.purr_intensity > 0.03:
+        if self.play.is_moving() or self.purr_intensity > 0.03 or now < self.chonk_until:
             return True
         if self.blink_start > 0.0 and (now - self.blink_start) <= BLINK_DURATION:
             return True
@@ -136,7 +144,11 @@ class PetAnimator:
             return True
         if self.to_state == "meeting":
             return (now - self.state_entered_at) < 2.8
-        return self.to_state in ("dance", "love", "wake", "eat", "hot", "focus", "charging", "battery_full", "hydrate", "watching", "gaming")
+        return self.to_state in (
+            "dance", "love", "wake", "eat", "hot", "focus",
+            "charging", "battery_full", "hydrate", "watching", "gaming",
+            "ram_panic", "zoomies", "mug_knock",
+        )
 
     def recommended_interval(self):
         """Adaptive tick interval: ~30 fps when moving, ~4-6 fps when calm/sleeping/meeting."""
@@ -259,7 +271,10 @@ class PetAnimator:
                 ab_y = 1.6 * ab
             elif self.species == "ghost":
                 ab_y = -2.2 * ab
-        eat_prog = clamp((now - self.eat_started_at) / self.eat_dur, 0.0, 1.0) if st == "eat" else 0.0
+        eat_prog = clamp((now - self.eat_started_at) / self.eat_dur, 0.0, 1.0) if st in ("eat", "mug_knock") else 0.0
+        zoom_x = math.sin(self.phase * 14.0) * 11.0 if st == "zoomies" else 0.0
+        zoom_y = -abs(math.sin(self.phase * 28.0)) * 2.2 if st == "zoomies" else 0.0
+        chonk = 1.0 if now < self.chonk_until else 0.0
 
         play_bx = 0.0
         play_by = 0.0
@@ -278,10 +293,10 @@ class PetAnimator:
             "tail_phase": self.tail_phase,
             "tail_amp": self.pose["tail_amp"] * (t_meta["tail_amp_mult"] if t_meta else 1.0),
             "curl": self.pose["curl"],
-            "body_y": self.pose["body_y"] - dance_hop * 1.8 - wake_hop * (1.8 if st == "hydrate" else 3.0) + play_by + ab_y,
-            "head_y": self.pose["head_y"] - dance_hop * 2.1 - wake_hop * (2.0 if st == "hydrate" else 3.4) + play_by * 1.1 + ab_y,
-            "head_x": self.cursor_smoothed * 1.8 + dance_sway * 2.2 + play_bx * 1.1 + purr_vib + ab_x,
-            "body_x": dance_sway * 0.9 + play_bx + purr_vib + ab_x,
+            "body_y": self.pose["body_y"] - dance_hop * 1.8 - wake_hop * (1.8 if st == "hydrate" else 3.0) + play_by + ab_y + zoom_y,
+            "head_y": self.pose["head_y"] - dance_hop * 2.1 - wake_hop * (2.0 if st == "hydrate" else 3.4) + play_by * 1.1 + ab_y + zoom_y,
+            "head_x": self.cursor_smoothed * 1.8 + dance_sway * 2.2 + play_bx * 1.1 + purr_vib + ab_x + zoom_x,
+            "body_x": dance_sway * 0.9 + play_bx + purr_vib + ab_x + zoom_x,
             "breath": breath,
             "eye_open": self.pose["eye_open"] * blink_factor * (t_meta["eye_mult"] if t_meta else 1.0),
             "ear_droop": self.pose["ear_droop"] + (t_meta["ear_offset"] if t_meta else 0.0),
@@ -292,10 +307,11 @@ class PetAnimator:
             "pant": pant,
             "yawn": yawn,
             "santa": self.pose.get("santa", 0.0),
-            "play": play_snap,
-            "play_tired": play_snap["tired"],
-            "purr_intensity": self.purr_intensity,
+            "costume": self.active_costume,
             "eat_kind": self.eat_kind,
             "eat_prog": eat_prog,
-            "costume": self.active_costume,
+            "purr_intensity": self.purr_intensity,
+            "chonk": chonk,
+            "play_tired": play_snap["tired"],
+            "play": play_snap,
         }

@@ -21,6 +21,10 @@ ALL_STATES = (
     "hydrate",
     "watching",
     "gaming",
+    "ram_panic",
+    "zoomies",
+    "bossy",
+    "mug_knock",
 )
 
 STAGE_THRESHOLDS = (
@@ -36,6 +40,7 @@ DEFAULT_REACTION_TOGGLES = {
     "hydrate": True,
     "costumes": True,
     "screen_aware": True,
+    "chaos": True,
     "dance": True,
     "hot": True,
     "focus": True,
@@ -64,6 +69,10 @@ MOOD_LABELS = {
     "hydrate": "Hydrate",
     "watching": "Watching",
     "gaming": "Gaming",
+    "ram_panic": "RAM Panic!",
+    "zoomies": "Zoomies!",
+    "bossy": "Take Break!",
+    "mug_knock": "Oops...",
 }
 
 
@@ -127,6 +136,7 @@ class PetStateMachine:
         self.transient_state = None
 
         cpu = float(sensors_data.get("cpu_percent", 0.0))
+        ram = float(sensors_data.get("ram_percent", 0.0))
         bat = sensors_data.get("battery_percent")
         plugged = bool(sensors_data.get("plugged_in", True))
         media_playing = bool(sensors_data.get("media_playing", False))
@@ -134,11 +144,16 @@ class PetStateMachine:
         is_watching = bool(sensors_data.get("is_watching", False))
         is_gaming = bool(sensors_data.get("is_gaming", False))
         screen_on = toggles.get("screen_aware", True)
+        chaos_on = toggles.get("chaos", True)
         hour = dt.datetime.now().hour
 
         # 4. Low battery (< 20% and unplugged) -> tired
         if toggles.get("tired", True) and bat is not None and not plugged and bat < 20:
             return "tired"
+
+        # 4b. High RAM (>= 85%) -> squished under browser tabs
+        if chaos_on and ram >= 85.0:
+            return "ram_panic"
 
         # 5. Watching YouTube / Netflix / Movies -> popcorn (takes priority over generic media dance)
         if screen_on and is_watching:

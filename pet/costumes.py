@@ -370,7 +370,7 @@ def add_event_costume(shapes, costume_id, hx, hy, hr, s, breath=0.0, compact=Fal
         return
     if costume_id == "christmas":
         _draw_christmas_santa_cap(shapes, hx, hy, hr, s, breath)
-        if not compact:
+        if not compact and species != "rock":
             _add_neck_scarf(shapes, hx, hy, hr, s, fill_col=RED, stripe_col=GREEN)
         return
 
@@ -381,5 +381,5 @@ def add_event_costume(shapes, costume_id, hx, hy, hr, s, breath=0.0, compact=Fal
     drawer = _COSTUME_DRAWERS.get(costume_id)
     if drawer is not None:
         drawer(shapes, hx, hy, hr, s)
-        if costume_id == "autumn" and not compact:
+        if costume_id == "autumn" and not compact and species != "rock":
             _add_neck_scarf(shapes, hx, hy, hr, s, fill_col=ORANGE, stripe_col=AMBER)

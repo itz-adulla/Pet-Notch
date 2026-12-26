@@ -57,6 +57,8 @@ PAGE_CANVAS_H = 96
 _IMAGE_EXTS = frozenset({
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif", ".svg", ".ico", ".tif", ".tiff",
 })
+_ARCHIVE_EXTS = frozenset({".zip", ".exe", ".msi", ".7z", ".rar"})
+_DOC_EXTS = frozenset({".pdf", ".docx", ".doc", ".txt", ".md"})
 
 
 def _today_iso():
@@ -287,6 +289,10 @@ _SHORT_MOOD = {
     "Hydrate": "Sip",
     "Watching": "Watch",
     "Gaming": "Game",
+    "RAM Panic!": "RAM!",
+    "Zoomies!": "Zoom!",
+    "Take Break!": "Break",
+    "Oops...": "Oops",
 }
 
 _MOOD_ICON = {
@@ -307,6 +313,10 @@ _MOOD_ICON = {
     "Hydrate": "drop",
     "Watching": "sparkle",
     "Gaming": "flame",
+    "RAM Panic!": "flame",
+    "Zoomies!": "sparkle",
+    "Take Break!": "timer",
+    "Oops...": "cat",
 }
 
 runtime = {
@@ -337,6 +347,8 @@ runtime = {
     "prev_bat_pct": None,
     "feed_window_start": 0.0,
     "feed_count": 0,
+    "next_mug_at": time.monotonic() + 90.0,
+    "next_zoom_at": time.monotonic() + 45.0,
     "preview_costume": None,
     "unlock_banner": "",
     "unlock_banner_until": 0.0,
@@ -347,6 +359,7 @@ runtime = {
     "next_event": None,
     "sensors": {
         "cpu_percent": 0.0,
+        "ram_percent": 0.0,
         "battery_percent": None,
         "plugged_in": True,
         "idle_seconds": 0.0,
@@ -486,10 +499,22 @@ def _update_growth(dt_sec):
 
         if not runtime["sensors"].get("is_meeting") and pet_data["toggles"].get("hydrate", True):
             runtime["continuous_active_sec"] += dt_capped
-            if runtime["continuous_active_sec"] >= HYDRATE_INTERVAL_SEC:
+            if pet_data["toggles"].get("chaos", True) and runtime["continuous_active_sec"] >= 7200.0:
+                fsm.trigger("bossy", duration=20.0)
+            elif runtime["continuous_active_sec"] >= HYDRATE_INTERVAL_SEC:
                 runtime["continuous_active_sec"] = 0.0
                 pet_data["xp"] = int(pet_data.get("xp", 0)) + 5
                 fsm.trigger("hydrate", duration=6.0)
+
+        now_m = time.monotonic()
+        if pet_data["toggles"].get("chaos", True):
+            if runtime["state"] == "idle" and now_m >= runtime["next_mug_at"]:
+                runtime["next_mug_at"] = now_m + 120.0
+                animator.trigger_eat(kind="plain", duration=3.2)
+                fsm.trigger("mug_knock", duration=3.2)
+            elif 2 <= hour < 4 and runtime["state"] in ("idle", "night") and now_m >= runtime["next_zoom_at"]:
+                runtime["next_zoom_at"] = now_m + 120.0
+                fsm.trigger("zoomies", duration=3.0)
 
         rate = 2.0 if runtime["focus_active"] else 0.5
         runtime["active_xp_bucket"] += mins * rate
@@ -778,6 +803,7 @@ def build_page_view(pose):
             ("charging", "Plug-in / Full battery"),
             ("costumes", "Monthly costumes (±5d)"),
             ("screen_aware", "Screen-aware props"),
+            ("chaos", "Chaos / Mischief mode"),
             ("dance", "Dance (music)"),
             ("hot", "Hot (CPU >= 85%)"),
             ("focus", "Focus (timer)"),
@@ -811,7 +837,8 @@ def build_page_view(pose):
                 fenn.text("Focus", size="small", color="dim"),
                 fenn.chips("focus_dur", ["15m", "25m", "50m"], selected=focus_idx),
             ], gap=6, align="center"),
-            fenn.row([fenn.text("Species", size="small", color="dim"), *sp_buttons], gap=4, align="center"),
+            fenn.row([fenn.text("Species", size="small", color="dim")]),
+            fenn.grid(3, sp_buttons, gap=4),
         ]
         if time.monotonic() < runtime.get("locked_hint_until", 0.0) and runtime.get("locked_hint"):
             id_children.append(fenn.text(runtime["locked_hint"], size="small", color="dim"))
@@ -886,6 +913,7 @@ def sensor_loop():
             app._inbox.put({
                 "type": "sensors",
                 "cpu_percent": cb["cpu_percent"],
+                "ram_percent": cb.get("ram_percent", 0.0),
                 "battery_percent": cb["battery_percent"],
                 "plugged_in": cb["plugged_in"],
                 "idle_seconds": idle_sec,
@@ -942,6 +970,9 @@ def _pet_reaction(allow_double_purr=False):
         save_pet_state(pet_data)
         draw(force_page=app.page_open)
         return
+    if runtime["state"] == "bossy":
+        runtime["continuous_active_sec"] = 0.0
+        fsm.transient_state = None
     runtime["last_cat_click_ts"] = now_m
     pet_data["last_care_ts"] = time.time()
     pet_data["total_pets"] = int(pet_data.get("total_pets", 0)) + 1
@@ -1171,10 +1202,17 @@ def on_files(msg):
             runtime["feed_window_start"] = now_m
             runtime["feed_count"] = 0
         if runtime["feed_count"] >= 5:
+            animator.trigger_chonk(duration=10.0)
+            fsm.trigger("love", duration=2.5)
+            _refresh_state()
+            draw(force_page=app.page_open)
             return
         runtime["feed_count"] += 1
-        is_fish = any(os.path.splitext(str(p or ""))[1].lower() in _IMAGE_EXTS for p in paths)
-        kind = "fish" if is_fish else "plain"
+        exts = [os.path.splitext(str(p or ""))[1].lower() for p in paths]
+        is_fish = any(e in _IMAGE_EXTS for e in exts)
+        is_arch = any(e in _ARCHIVE_EXTS for e in exts)
+        is_doc = any(e in _DOC_EXTS for e in exts)
+        kind = "fish" if is_fish else ("archive" if is_arch else ("doc" if is_doc else "plain"))
         dur = 4.0 if is_fish else 3.5
         pet_data["last_care_ts"] = time.time()
         pet_data["treats_fed"] = int(pet_data.get("treats_fed", 0)) + 1

@@ -61,6 +61,31 @@ def _ctypes_battery():
         return None, True
 
 
+class _MEMORYSTATUSEX(ctypes.Structure):
+    _fields_ = [
+        ("dwLength", wintypes.DWORD),
+        ("dwMemoryLoad", wintypes.DWORD),
+        ("ullTotalPhys", ctypes.c_ulonglong),
+        ("ullAvailPhys", ctypes.c_ulonglong),
+        ("ullTotalPageFile", ctypes.c_ulonglong),
+        ("ullAvailPageFile", ctypes.c_ulonglong),
+        ("ullTotalVirtual", ctypes.c_ulonglong),
+        ("ullAvailVirtual", ctypes.c_ulonglong),
+        ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+    ]
+
+
+def _ctypes_ram_percent():
+    try:
+        ms = _MEMORYSTATUSEX()
+        ms.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):
+            return float(max(0, min(100, int(ms.dwMemoryLoad))))
+        return 0.0
+    except Exception:
+        return 0.0
+
+
 def read_cpu_and_battery():
     """Returns dict: {cpu_percent: float, battery_percent: int|None, plugged_in: bool}."""
     cpu = 0.0
@@ -87,4 +112,5 @@ def read_cpu_and_battery():
         "cpu_percent": max(0.0, min(100.0, cpu)),
         "battery_percent": bat_pct,
         "plugged_in": plugged,
+        "ram_percent": _ctypes_ram_percent(),
     }

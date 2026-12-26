@@ -10,9 +10,12 @@ from pet.shapes import (
     _thin,
     _white_alpha,
     add_charging_plug,
+    add_dramatic_sparkle,
     add_fish_treat,
     add_gaming_headset,
+    add_hard_hat,
     add_lightning_bolt,
+    add_mug_knock,
     add_music_note,
     add_name_tag,
     add_popcorn_bucket,
@@ -20,7 +23,9 @@ from pet.shapes import (
     add_reading_glasses,
     add_santa_cap,
     add_speech_bubble,
+    add_stop_sign,
     add_sweat_drop,
+    add_tab_stack,
     add_vector_heart,
     add_yarn_ball,
 )
@@ -206,6 +211,7 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
         )
 
     head_mult, body_mult = _STAGE_SCALE.get(stage, (0.98, 0.96))
+    body_mult *= (1.0 + 0.36 * pose.get("chonk", 0.0))
 
     # Leave clean top headroom for ears/santa cap and bottom clearance for paws
     s = min(w / 50.0, h / 42.0)
@@ -222,23 +228,38 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     hr = 7.4 * s * head_mult
     bottom_y = by + 9.2 * s * body_mult
     hy_hat = hy + (math.sin(pose["phase"] * 2.4) * (0.9 * s if pose["state"] != "meeting" else 0.2 * s) * 0.55 if species == "ghost" else 0.0)
+    hat_x = bx if species == "rock" else hx
+    hat_y = (by + 0.6 * s) if species == "rock" else hy_hat
+    hat_r = (7.22 * s * body_mult) if species == "rock" else hr
 
     shapes = []
 
     # 1-5. Species body, limbs/tail, head/ears, and cut-out face
     draw_species_body(shapes, species, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, compact=False)
 
-    # 6. Single optional headpiece (white santa cap on sleep > gaming headset > seasonal costume)
-    skip_range = _add_headpiece(shapes, hx, hy_hat, hr, s, pose, equipped_hat=equipped_hat, compact=False, species=species)
-    if pose.get("state") == "focus" and pose.get("coding_glasses"):
-        add_reading_glasses(shapes, hx, hy_hat, hr, s, cur_x=pose["cursor_x"] * 1.0 * s)
+    # 6. Single optional headpiece (white santa cap on sleep > gaming headset > eat hard hat > seasonal costume)
+    if pose.get("state") == "eat" and pose.get("eat_kind") == "archive":
+        add_hard_hat(shapes, hat_x, hat_y, hat_r, s)
+        skip_range = None
+    else:
+        skip_range = _add_headpiece(shapes, hat_x, hat_y, hat_r, s, pose, equipped_hat=equipped_hat, compact=False, species=species)
+    if (pose.get("state") == "focus" and pose.get("coding_glasses")) or (pose.get("state") == "eat" and pose.get("eat_kind") == "doc"):
+        add_reading_glasses(shapes, hat_x, hat_y, hat_r, s, cur_x=pose["cursor_x"] * 1.0 * s)
     if pose.get("state") == "watching":
         add_popcorn_bucket(shapes, bx, bottom_y, s, pose["phase"])
+    if pose.get("state") == "ram_panic":
+        add_tab_stack(shapes, hat_x, hat_y, hat_r, s, pose["phase"])
+    if pose.get("state") == "bossy":
+        add_stop_sign(shapes, bx, bottom_y, s)
+    if pose.get("state") == "mug_knock":
+        add_mug_knock(shapes, bx, bottom_y, s, pose.get("eat_prog", 0.0))
 
-    # 7. Species special ability effects (Purr / Wag / Hop / Slide / Spook), plug, treat & yarn
+    # 7. Species special ability effects (Purr / Slide / Rock Exist), plug, treat & yarn
     ab = pose.get("purr_intensity", 0.0)
     if species == "cat":
         add_purr_lines(shapes, hx, hy, hr, s, pose["phase"], ab)
+    elif ab > 0.25 and species == "rock":
+        add_dramatic_sparkle(shapes, bx + 11.5 * s, by - 5.5 * s, s, pose["phase"], alpha=ab)
     elif ab > 0.25 and species == "penguin":
         # Crisp white snow/ice trail dots behind the belly-sliding penguin
         dir_x = -1.0 if math.cos(pose["phase"] * 4.5) >= 0 else 1.0

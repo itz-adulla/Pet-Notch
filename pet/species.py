@@ -14,7 +14,7 @@ from pet.shapes import (
     add_pear_body,
 )
 
-SPECIES_ORDER = ("cat", "dog", "bunny", "penguin", "ghost")
+SPECIES_ORDER = ("cat", "dog", "bunny", "penguin", "ghost", "rock")
 
 # Milestone configuration (all checked locally against state.json fields)
 SPECIES_CATALOG = {
@@ -62,6 +62,15 @@ SPECIES_CATALOG = {
         "default_name": "Ghost",
         "ability_label": "Spook",
         "ability_icon": "moon",
+    },
+    "rock": {
+        "label": "Rock",
+        "unlock_key": "total_pets",
+        "unlock_target": 10,
+        "unlock_text": "10 pets given",
+        "default_name": "Rock",
+        "ability_label": "Exist",
+        "ability_icon": "sparkle",
     },
 }
 
@@ -119,6 +128,8 @@ def species_progress_text(species_id, pet_data):
         return f"Unlock: 2h focus ({min(int(cur), target)}/{target}m)"
     if key == "treats_fed":
         return f"Unlock: 15 treats ({min(int(cur), target)}/{target})"
+    if key == "total_pets":
+        return f"Unlock: 10 pets ({min(int(cur), target)}/{target})"
     return f"Unlock: {target} XP ({min(int(cur), target)}/{target})"
 
 
@@ -441,8 +452,59 @@ def draw_ghost_body(shapes, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, co
         shapes.append(fenn.circle(_r(nx), _r(my), _r(0.82 * s), fill=BLACK))
 
 
+# -----------------------------------------------------------------------------
+# 5. ROCK: smooth river stone with googly eyes (no limbs, wears hats cleanly)
+# -----------------------------------------------------------------------------
+
+def draw_rock_body(shapes, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, compact=False):
+    thin = _thin(s)
+    st = pose["state"]
+    if compact:
+        rx, ry, rr = hx, hy + 0.8 * s, hr * 0.94
+        shapes.append(fenn.circle(_r(rx - rr * 0.25), _r(ry + 0.3 * s), _r(rr * 0.86), fill=WHITE))
+        shapes.append(fenn.circle(_r(rx + rr * 0.25), _r(ry + 0.3 * s), _r(rr * 0.86), fill=WHITE))
+        shapes.append(fenn.circle(_r(rx), _r(ry), _r(rr * 0.92), fill=WHITE))
+        eye_y = ry - rr * 0.05
+        sep = rr * 0.42
+        er = 1.65 * s
+    else:
+        # Smooth, plump river-stone silhouette resting near the bottom
+        ry = by + 1.2 * s
+        rr = 8.4 * s * body_mult
+        shapes.append(fenn.circle(_r(bx - rr * 0.34), _r(ry + 1.2 * s), _r(rr * 0.80), fill=WHITE))
+        shapes.append(fenn.circle(_r(bx + rr * 0.34), _r(ry + 1.2 * s), _r(rr * 0.80), fill=WHITE))
+        shapes.append(fenn.circle(_r(bx), _r(ry - 0.6 * s), _r(rr * 0.86), fill=WHITE))
+        eye_y = ry - 1.4 * s
+        sep = 3.2 * s
+        er = 1.85 * s
+
+    cur_x = pose["cursor_x"] * 0.7 * s
+    if st in ("sleep", "tired", "night") or pose["eye_open"] <= 0.26:
+        for side in (-1, 1):
+            ex = (hx if compact else bx) + side * sep
+            shapes.append(fenn.line([[_r(ex - 1.5 * s), _r(eye_y)], [_r(ex + 1.5 * s), _r(eye_y)]], color=BLACK, width=_r(max(1.0, 1.25 * s))))
+    else:
+        # Googly eyes: white outer rim with thin black outline + comically offset pupils
+        cx_base = hx if compact else bx
+        for side in (-1, 1):
+            ex = cx_base + side * sep
+            shapes.append(fenn.circle(_r(ex), _r(eye_y), _r(er), fill=WHITE, stroke=BLACK, width=thin))
+            # Left pupil looks slightly up-left, right pupil looks slightly down-right (classic googly look)
+            px = ex + cur_x * 0.5 + (-0.35 if side == -1 else 0.40) * s
+            py = eye_y + (-0.35 if side == -1 else 0.35) * s
+            shapes.append(fenn.circle(_r(px), _r(py), _r(max(0.65, er * 0.48)), fill=BLACK))
+
+    if st not in ("sleep",):
+        cx_base = hx if compact else bx
+        my = eye_y + 2.6 * s
+        if st in ("eat", "watching") and pose.get("eat_prog", 0.5) < 0.82:
+            shapes.append(fenn.circle(_r(cx_base), _r(my), _r(1.1 * s * (0.35 + 0.65 * pose["chomp"])), fill=BLACK))
+        elif st != "sad":
+            shapes.append(fenn.arc(_r(cx_base), _r(my - 0.5 * s), _r(1.25 * s), 120, 240, color=BLACK, width=_r(max(0.75, 0.9 * s))))
+
+
 def draw_species_body(shapes, species_id, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, compact=False):
-    """Dispatches drawing for cat, dog, bunny, penguin, or ghost."""
+    """Dispatches drawing for cat, dog, bunny, penguin, ghost, or rock."""
     if species_id == "dog":
         draw_dog_body(shapes, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, compact=compact)
         return
@@ -454,6 +516,9 @@ def draw_species_body(shapes, species_id, bx, by, bottom_y, hx, hy, hr, s, body_
         return
     if species_id == "ghost":
         draw_ghost_body(shapes, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, compact=compact)
+        return
+    if species_id == "rock":
+        draw_rock_body(shapes, bx, by, bottom_y, hx, hy, hr, s, body_mult, pose, compact=compact)
         return
 
     # Default: original smooth white cat (unchanged)
