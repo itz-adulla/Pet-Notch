@@ -4,6 +4,7 @@ import math
 import time
 
 from pet.play import YarnPlayController
+from pet.traits import get_trait_meta
 
 BLEND_DURATION = 0.28   # 280 ms smooth blend between states
 BLINK_DURATION = 0.12   # 120 ms smooth eyelid close/open
@@ -147,10 +148,11 @@ class PetAnimator:
             return 0.18
         return 0.085  # ~12 fps for gentle breathing & tail flow in idle
 
-    def step(self, species=None):
+    def step(self, species=None, trait="curious"):
         """Advances parametric pose using real elapsed dt. Returns pose dict."""
         if species:
             self.species = species
+        t_meta = get_trait_meta(trait) if self.to_state == "idle" else None
         now = time.monotonic()
         dt = clamp(now - self.last_time, 0.001, 0.25)
         self.last_time = now
@@ -180,6 +182,8 @@ class PetAnimator:
 
         # Accumulate tail phase smoothly so speed changes never jump backwards
         tail_mult = 1.9 if play_snap["actively_playing"] else 1.0
+        if t_meta:
+            tail_mult *= t_meta["tail_speed_mult"]
         if self.species == "dog" and self.purr_intensity > 0.05:
             tail_mult *= (1.0 + 2.4 * self.purr_intensity)
         self.tail_phase += dt * self.pose["tail_speed"] * tail_mult
@@ -272,15 +276,15 @@ class PetAnimator:
             "phase": self.phase,
             "state_age": max(0.0, now - self.state_entered_at),
             "tail_phase": self.tail_phase,
-            "tail_amp": self.pose["tail_amp"],
+            "tail_amp": self.pose["tail_amp"] * (t_meta["tail_amp_mult"] if t_meta else 1.0),
             "curl": self.pose["curl"],
             "body_y": self.pose["body_y"] - dance_hop * 1.8 - wake_hop * (1.8 if st == "hydrate" else 3.0) + play_by + ab_y,
             "head_y": self.pose["head_y"] - dance_hop * 2.1 - wake_hop * (2.0 if st == "hydrate" else 3.4) + play_by * 1.1 + ab_y,
             "head_x": self.cursor_smoothed * 1.8 + dance_sway * 2.2 + play_bx * 1.1 + purr_vib + ab_x,
             "body_x": dance_sway * 0.9 + play_bx + purr_vib + ab_x,
             "breath": breath,
-            "eye_open": self.pose["eye_open"] * blink_factor,
-            "ear_droop": self.pose["ear_droop"],
+            "eye_open": self.pose["eye_open"] * blink_factor * (t_meta["eye_mult"] if t_meta else 1.0),
+            "ear_droop": self.pose["ear_droop"] + (t_meta["ear_offset"] if t_meta else 0.0),
             "ear_twitch": ear_twitch,
             "ear_twitch_side": self.twitch_side,
             "cursor_x": self.cursor_smoothed,

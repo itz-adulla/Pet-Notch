@@ -10,6 +10,7 @@ from pet.species import (
     check_species_unlocks,
     species_progress_text,
 )
+from pet.traits import TRAIT_CATALOG, compute_personality_trait, get_trait_meta
 from pet.states import (
     ALL_STATES,
     DEFAULT_REACTION_TOGGLES,
@@ -31,6 +32,9 @@ __all__ = [
     "SPECIES_ORDER",
     "check_species_unlocks",
     "species_progress_text",
+    "TRAIT_CATALOG",
+    "compute_personality_trait",
+    "get_trait_meta",
     "ALL_STATES",
     "DEFAULT_REACTION_TOGGLES",
     "STAGE_THRESHOLDS",

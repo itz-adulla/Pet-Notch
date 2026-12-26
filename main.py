@@ -28,6 +28,7 @@ from pet.species import (
     check_species_unlocks,
     species_progress_text,
 )
+from pet.traits import compute_personality_trait, get_trait_meta
 from pet.states import (
     DEFAULT_REACTION_TOGGLES,
     PetStateMachine,
@@ -74,6 +75,7 @@ _PER_ANIMAL_KEYS = (
     "current_mood", "total_focus_minutes", "today_date", "today_active_minutes",
     "last_qualified_date", "current_streak", "longest_streak",
     "total_pets", "treats_fed", "play_sessions", "last_seen", "last_care_ts",
+    "night_minutes", "gaming_minutes", "watching_minutes", "trait",
 )
 
 
@@ -99,6 +101,10 @@ def _fresh_animal_stats(species="cat", name=None, custom_name=False):
         "play_sessions": 0,
         "last_seen": today,
         "last_care_ts": time.time(),
+        "night_minutes": 0.0,
+        "gaming_minutes": 0.0,
+        "watching_minutes": 0.0,
+        "trait": "curious",
     }
 
 
@@ -198,6 +204,7 @@ def sync_derived_fields(data, state="idle"):
     data["age_days"] = max(0, _days_between(data["birth_date"], today))
     data["stage"] = compute_stage(int(data.get("xp", 0)))
     data["current_mood"] = mood_label(state)
+    data["trait"] = compute_personality_trait(data)
     newly = check_species_unlocks(data)
     if newly and "fsm" in globals() and "runtime" in globals():
         names = ", ".join(SPECIES_CATALOG[s]["label"] for s in newly)
@@ -469,6 +476,13 @@ def _update_growth(dt_sec):
         mins = dt_capped / 60.0
         pet_data["total_focus_minutes"] = float(pet_data.get("total_focus_minutes", 0.0)) + mins
         pet_data["today_active_minutes"] = float(pet_data.get("today_active_minutes", 0.0)) + mins
+        hour = dt.datetime.now().hour
+        if hour >= 23 or hour < 4:
+            pet_data["night_minutes"] = float(pet_data.get("night_minutes", 0.0)) + mins
+        if runtime["state"] == "gaming":
+            pet_data["gaming_minutes"] = float(pet_data.get("gaming_minutes", 0.0)) + mins
+        elif runtime["state"] == "watching":
+            pet_data["watching_minutes"] = float(pet_data.get("watching_minutes", 0.0)) + mins
 
         if not runtime["sensors"].get("is_meeting") and pet_data["toggles"].get("hydrate", True):
             runtime["continuous_active_sec"] += dt_capped
@@ -729,6 +743,7 @@ def build_page_view(pose):
                 fenn.button("act_reset_arm", label="Reset", icon="arrow-counter-clockwise"),
             ], gap=4, align="center")
 
+        t_meta = get_trait_meta(pet_data.get("trait", "curious"))
         progress_card = fenn.card([
             fenn.row([
                 fenn.text(f"Growth · {stage.title()}", size="small", color=fg, bold=True),
@@ -742,6 +757,12 @@ def build_page_view(pose):
                 fenn.text(goal_text, size="small", color=fg if today_m >= MIN_DAILY_ACTIVE_FOR_STREAK else "dim", mono=True),
             ], align="center"),
             fenn.progress(today_frac, color=fg),
+            fenn.row([
+                fenn.icon(t_meta["icon"], size=12, color=fg),
+                fenn.text(f"Trait · {t_meta['label']}", size="small", color=fg, bold=True),
+                fenn.spacer(),
+                fenn.text(t_meta["desc"], size="small", color="dim"),
+            ], gap=4, align="center"),
             fenn.divider(),
             care_footer,
         ], padding=9, gap=5)
@@ -827,7 +848,7 @@ def build_page_view(pose):
 
 
 def draw(force_page=False):
-    pose = animator.step(species=pet_data.get("species", "cat"))
+    pose = animator.step(species=pet_data.get("species", "cat"), trait=pet_data.get("trait", "curious"))
     sdata = runtime["sensors"]
     screen_on = pet_data["toggles"].get("screen_aware", True)
     pose["coding_glasses"] = bool(screen_on and sdata.get("is_coding"))
@@ -1053,10 +1074,11 @@ def on_event(msg):
         sp_lbl = SPECIES_CATALOG.get(pet_data.get("species", "cat"), SPECIES_CATALOG["cat"])["label"]
         nm = pet_data.get("name") or sp_lbl
         stg = str(pet_data.get("stage", "kitten")).title()
+        tr_lbl = get_trait_meta(pet_data.get("trait", "curious"))["label"]
         fh = float(pet_data.get("total_focus_minutes", 0.0)) / 60.0
         cs = int(pet_data.get("current_streak", 0))
         xp_v = int(pet_data.get("xp", 0))
-        fenn.emit({"type": "copy", "text": f"{nm} ({stg}) · {fh:.1f}h active focus · {cs}d streak · {xp_v} XP"})
+        fenn.emit({"type": "copy", "text": f"{nm} ({stg} · {tr_lbl}) · {fh:.1f}h active focus · {cs}d streak · {xp_v} XP"})
         runtime["copied_until"] = time.monotonic() + 2.0
     elif eid == "act_mute" and kind == "click":
         pet_data["muted"] = not pet_data.get("muted", False)
