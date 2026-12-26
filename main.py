@@ -27,6 +27,7 @@ from pet.species import (
     SPECIES_ORDER,
     check_species_unlocks,
     species_progress_text,
+    stage_label,
 )
 from pet.traits import compute_personality_trait, get_trait_meta
 from pet.states import (
@@ -554,8 +555,9 @@ def build_tile_view(pose):
     mood = pet_data["current_mood"]
     cur_sp = pet_data.get("species", "cat")
     sp_label = SPECIES_CATALOG.get(cur_sp, SPECIES_CATALOG["cat"])["label"]
+    stage_lbl = stage_label(stage, cur_sp)
     tag_alpha = _name_tag_alpha()
-    tip = f"{sp_label} · {stage.title()} · {mood} — Click to pet, click tag/stats icon for stats"
+    tip = f"{sp_label} · {stage_lbl} · {mood} — Click to pet, click tag/stats icon for stats"
 
     fg = "white" if app.dark else "black"
     cat_can = render_pet_canvas(
@@ -579,7 +581,7 @@ def build_tile_view(pose):
             fenn.progress(xp_frac, color=fg),
             fenn.row([
                 fenn.text(sp_label, size="small", color=fg, bold=True),
-                fenn.text(f"· {stage.title()}", size="small", color="faint"),
+                fenn.text(f"· {stage_lbl}", size="small", color="faint"),
                 fenn.spacer(),
                 fenn.button("open_stats", icon="chart-bar", tooltip="View Stats & Settings"),
             ], gap=3, align="center"),
@@ -620,6 +622,7 @@ def build_page_view(pose):
     cur_sp = pet_data.get("species", "cat")
     sp_meta = SPECIES_CATALOG.get(cur_sp, SPECIES_CATALOG["cat"])
     sp_label = sp_meta["label"]
+    stage_lbl = stage_label(stage, cur_sp)
     name = pet_data.get("name") or sp_label
     fg = "white" if app.dark else "black"
     can_w = max(240, int(runtime["page_w"]) - 52)
@@ -653,7 +656,7 @@ def build_page_view(pose):
     hero_children = [
         fenn.row([
             fenn.text(name, size="title", color=fg, bold=True),
-            fenn.text(f"· {stage.title()} · {sp_label}", size="small", color="dim"),
+            fenn.text(f"· {stage_lbl} · {sp_label}", size="small", color="dim"),
             fenn.spacer(),
             fenn.text(pulse_str, size="small", color="faint", mono=True),
             fenn.icon(m_icon, size=13, color=fg),
@@ -771,7 +774,7 @@ def build_page_view(pose):
         t_meta = get_trait_meta(pet_data.get("trait", "curious"))
         progress_card = fenn.card([
             fenn.row([
-                fenn.text(f"Growth · {stage.title()}", size="small", color=fg, bold=True),
+                fenn.text(f"Growth · {stage_lbl}", size="small", color=fg, bold=True),
                 fenn.spacer(),
                 fenn.text(xp_text, size="small", color="dim", mono=True),
             ], align="center"),
@@ -1102,9 +1105,10 @@ def on_event(msg):
         runtime["preview_costume"] = None
         _refresh_state()
     elif eid == "act_copy" and kind == "click":
-        sp_lbl = SPECIES_CATALOG.get(pet_data.get("species", "cat"), SPECIES_CATALOG["cat"])["label"]
+        cur_sp = pet_data.get("species", "cat")
+        sp_lbl = SPECIES_CATALOG.get(cur_sp, SPECIES_CATALOG["cat"])["label"]
         nm = pet_data.get("name") or sp_lbl
-        stg = str(pet_data.get("stage", "kitten")).title()
+        stg = stage_label(pet_data.get("stage", "kitten"), cur_sp)
         tr_lbl = get_trait_meta(pet_data.get("trait", "curious"))["label"]
         fh = float(pet_data.get("total_focus_minutes", 0.0)) / 60.0
         cs = int(pet_data.get("current_streak", 0))

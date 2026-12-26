@@ -90,6 +90,22 @@ def _milestone_value(pet_data, key):
     return float(pet_data.get(key, 0) or 0)
 
 
+_STAGE_LABELS = {
+    "cat": {"kitten": "Kitten", "young": "Young", "adult": "Adult"},
+    "dog": {"kitten": "Puppy", "young": "Young", "adult": "Adult"},
+    "bunny": {"kitten": "Kit", "young": "Young", "adult": "Adult"},
+    "penguin": {"kitten": "Chick", "young": "Young", "adult": "Adult"},
+    "ghost": {"kitten": "Wisp", "young": "Young", "adult": "Adult"},
+    "rock": {"kitten": "Pebble", "young": "Stone", "adult": "Boulder"},
+}
+
+
+def stage_label(stage, species="cat"):
+    """Human-readable species-aware growth stage label."""
+    sp_map = _STAGE_LABELS.get(species, _STAGE_LABELS["cat"])
+    return sp_map.get(stage, str(stage).title())
+
+
 def check_species_unlocks(pet_data):
     """Unlocks any species whose milestone has been reached. Returns newly unlocked IDs."""
     unlocked = list(pet_data.get("unlocked_species") or ["cat"])
