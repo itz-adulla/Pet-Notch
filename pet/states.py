@@ -41,6 +41,7 @@ DEFAULT_REACTION_TOGGLES = {
     "costumes": True,
     "screen_aware": True,
     "chaos": True,
+    "idle_life": True,
     "dance": True,
     "hot": True,
     "focus": True,
