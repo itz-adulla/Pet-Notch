@@ -3,6 +3,7 @@
 import math
 import time
 
+from pet.idle_life import IdleLifeController
 from pet.play import YarnPlayController
 from pet.traits import get_trait_meta
 
@@ -89,6 +90,7 @@ class PetAnimator:
 
         self.state_entered_at = now
         self.play = YarnPlayController()
+        self.idle_life = IdleLifeController()
         self.species = "cat"
         self.purring = False
         self.purr_until = 0.0
@@ -136,7 +138,7 @@ class PetAnimator:
             return True
         if abs(self.cursor_smoothed - self.effective_cursor_target) > 0.02:
             return True
-        if self.play.is_moving() or self.purr_intensity > 0.03 or now < self.chonk_until:
+        if self.play.is_moving() or self.idle_life.is_active() or self.purr_intensity > 0.03 or now < self.chonk_until:
             return True
         if self.blink_start > 0.0 and (now - self.blink_start) <= BLINK_DURATION:
             return True
@@ -160,7 +162,7 @@ class PetAnimator:
             return 0.18
         return 0.085  # ~12 fps for gentle breathing & tail flow in idle
 
-    def step(self, species=None, trait="curious"):
+    def step(self, species=None, trait="curious", idle_life_on=True):
         """Advances parametric pose using real elapsed dt. Returns pose dict."""
         if species:
             self.species = species
@@ -182,8 +184,17 @@ class PetAnimator:
         for key in src:
             self.pose[key] = lerp(src[key], dst[key], k)
 
-        # Advance yarn ball physics & smooth purr blend (300ms ease, 3s auto-stop)
+        # Advance yarn ball physics, idle wander/groom/firefly & smooth purr blend
         play_snap = self.play.step(dt)
+        can_idle_life = (
+            idle_life_on
+            and self.to_state == "idle"
+            and self.blend_t >= 1.0
+            and not play_snap["actively_playing"]
+            and not self.purring
+            and now >= self.chonk_until
+        )
+        idle_snap = self.idle_life.step(dt, can_idle_life, enabled=idle_life_on, species=self.species)
         if self.purring and self.purr_until > 0.0 and now >= self.purr_until:
             self.purring = False
             self.purr_until = 0.0
@@ -200,14 +211,16 @@ class PetAnimator:
             tail_mult *= (1.0 + 2.4 * self.purr_intensity)
         self.tail_phase += dt * self.pose["tail_speed"] * tail_mult
 
-        # Exponential ease-out for cursor / yarn-ball head-following (locked centered in meetings)
+        # Exponential ease-out for cursor / yarn-ball / firefly head-following
         if self.to_state == "meeting":
             cur_target = 0.0
         elif play_snap["actively_playing"]:
             cur_target = play_snap["target_cursor_x"]
+        elif idle_snap["firefly"]:
+            cur_target = clamp(idle_snap["fly_x"] / 12.0, -1.0, 1.0)
         else:
             cur_target = self.cursor_target
-        self.effective_cursor_target = 0.0 if self.to_state == "meeting" else (play_snap["target_cursor_x"] if play_snap["actively_playing"] else self.cursor_target)
+        self.effective_cursor_target = cur_target
         cur_alpha = 1.0 - math.exp(-dt * 8.0)
         self.cursor_smoothed += (cur_target - self.cursor_smoothed) * cur_alpha
 
@@ -284,6 +297,9 @@ class PetAnimator:
         elif play_snap["crouching"]:
             play_by = 0.9 + math.sin(self.phase * 14.0) * 0.3
 
+        walk_bob = idle_snap["walk_bob"]
+        groom_eye = 0.25 if idle_snap["grooming"] else 1.0
+
         return {
             "state": st,
             "prev_state": self.from_state,
@@ -293,12 +309,17 @@ class PetAnimator:
             "tail_phase": self.tail_phase,
             "tail_amp": self.pose["tail_amp"] * (t_meta["tail_amp_mult"] if t_meta else 1.0),
             "curl": self.pose["curl"],
-            "body_y": self.pose["body_y"] - dance_hop * 1.8 - wake_hop * (1.8 if st == "hydrate" else 3.0) + play_by + ab_y + zoom_y,
-            "head_y": self.pose["head_y"] - dance_hop * 2.1 - wake_hop * (2.0 if st == "hydrate" else 3.4) + play_by * 1.1 + ab_y + zoom_y,
+            "body_y": self.pose["body_y"] - dance_hop * 1.8 - wake_hop * (1.8 if st == "hydrate" else 3.0) + play_by + ab_y + zoom_y - walk_bob,
+            "head_y": self.pose["head_y"] - dance_hop * 2.1 - wake_hop * (2.0 if st == "hydrate" else 3.4) + play_by * 1.1 + ab_y + zoom_y - walk_bob * 0.9,
             "head_x": self.cursor_smoothed * 1.8 + dance_sway * 2.2 + play_bx * 1.1 + purr_vib + ab_x + zoom_x,
             "body_x": dance_sway * 0.9 + play_bx + purr_vib + ab_x + zoom_x,
+            "wander_x": idle_snap["x"],
+            "grooming": idle_snap["grooming"],
+            "firefly": idle_snap["firefly"],
+            "fly_x": idle_snap["fly_x"],
+            "fly_y": idle_snap["fly_y"],
             "breath": breath,
-            "eye_open": self.pose["eye_open"] * blink_factor * (t_meta["eye_mult"] if t_meta else 1.0),
+            "eye_open": self.pose["eye_open"] * blink_factor * groom_eye * (t_meta["eye_mult"] if t_meta else 1.0),
             "ear_droop": self.pose["ear_droop"] + (t_meta["ear_offset"] if t_meta else 0.0),
             "ear_twitch": ear_twitch,
             "ear_twitch_side": self.twitch_side,
