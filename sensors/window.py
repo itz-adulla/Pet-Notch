@@ -38,28 +38,51 @@ _NON_GAME_EXES = CODING_EXES | VIDEO_EXES | {
 }
 
 
+_k32 = ctypes.windll.kernel32
+_u32 = ctypes.windll.user32
+
+_k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+_k32.OpenProcess.restype = wintypes.HANDLE
+_k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+_k32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+_k32.CloseHandle.argtypes = [wintypes.HANDLE]
+_k32.CloseHandle.restype = wintypes.BOOL
+
+_u32.GetForegroundWindow.argtypes = []
+_u32.GetForegroundWindow.restype = wintypes.HWND
+_u32.GetShellWindow.argtypes = []
+_u32.GetShellWindow.restype = wintypes.HWND
+_u32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+_u32.GetWindowTextLengthW.restype = ctypes.c_int
+_u32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+_u32.GetWindowTextW.restype = ctypes.c_int
+_u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+_u32.GetWindowThreadProcessId.restype = wintypes.DWORD
+_u32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+_u32.GetWindowRect.restype = wintypes.BOOL
+
+
 def _exe_from_pid(pid):
-    kernel32 = ctypes.windll.kernel32
-    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    handle = _k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
     if not handle:
         return ""
     try:
         buf = ctypes.create_unicode_buffer(520)
         size = wintypes.DWORD(520)
-        if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+        if _k32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
             return os.path.basename(buf.value).lower()
         return ""
     finally:
-        kernel32.CloseHandle(handle)
+        _k32.CloseHandle(handle)
 
 
-def _is_fullscreen(user32, hwnd):
+def _is_fullscreen(hwnd):
     try:
         rc = wintypes.RECT()
-        if not user32.GetWindowRect(hwnd, ctypes.byref(rc)):
+        if not _u32.GetWindowRect(hwnd, ctypes.byref(rc)):
             return False
-        sw = user32.GetSystemMetrics(0)
-        sh = user32.GetSystemMetrics(1)
+        sw = _u32.GetSystemMetrics(0)
+        sh = _u32.GetSystemMetrics(1)
         return (rc.right - rc.left) >= (sw - 4) and (rc.bottom - rc.top) >= (sh - 4)
     except Exception:
         return False
@@ -68,24 +91,23 @@ def _is_fullscreen(user32, hwnd):
 def read_active_window():
     """Returns {title, exe, is_coding, is_watching, is_gaming}, failing silently."""
     try:
-        user32 = ctypes.windll.user32
-        hwnd = user32.GetForegroundWindow()
-        if not hwnd or hwnd == user32.GetShellWindow():
+        hwnd = _u32.GetForegroundWindow()
+        if not hwnd or hwnd == _u32.GetShellWindow():
             return {"title": "", "exe": "", "is_coding": False, "is_watching": False, "is_gaming": False}
-        length = user32.GetWindowTextLengthW(hwnd)
+        length = _u32.GetWindowTextLengthW(hwnd)
         title = ""
         if length > 0:
             buf = ctypes.create_unicode_buffer(length + 1)
-            user32.GetWindowTextW(hwnd, buf, length + 1)
+            _u32.GetWindowTextW(hwnd, buf, length + 1)
             title = buf.value
         pid = wintypes.DWORD()
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        _u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         exe = _exe_from_pid(pid.value) if pid.value else ""
         t_low = title.lower()
         is_coding = exe in CODING_EXES
-        is_watching = (exe in VIDEO_EXES) or any(k in t_low for k in VIDEO_TITLE_KEYWORDS)
-        is_gaming = (exe in GAME_EXES) or (
-            bool(exe) and exe not in _NON_GAME_EXES and not is_watching and _is_fullscreen(user32, hwnd)
+        is_watching = (exe in VIDEO_EXES) or (not is_coding and any(k in t_low for k in VIDEO_TITLE_KEYWORDS))
+        is_gaming = (not is_coding) and (
+            (exe in GAME_EXES) or (bool(exe) and exe not in _NON_GAME_EXES and not is_watching and _is_fullscreen(hwnd))
         )
         return {
             "title": title,

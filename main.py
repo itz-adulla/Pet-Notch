@@ -184,10 +184,14 @@ def load_pet_state():
                 for tk in DEFAULT_REACTION_TOGGLES:
                     if tk in raw["toggles"]:
                         base["toggles"][tk] = bool(raw["toggles"][tk])
+            raw_un = raw.get("unlocked_species")
+            base["unlocked_species"] = ([s for s in raw_un if s in SPECIES_CATALOG] if isinstance(raw_un, list) else []) or ["cat"]
+            if base.get("species") not in SPECIES_CATALOG:
+                base["species"] = "cat"
             if isinstance(raw.get("pet_profiles"), dict):
-                base["pet_profiles"] = dict(raw["pet_profiles"])
+                base["pet_profiles"] = {k: v for k, v in raw["pet_profiles"].items() if k in SPECIES_CATALOG and isinstance(v, dict)}
                 cur_sp = base.get("species", "cat")
-                if cur_sp in base["pet_profiles"] and isinstance(base["pet_profiles"][cur_sp], dict):
+                if cur_sp in base["pet_profiles"]:
                     _load_profile_into_active(base, cur_sp)
                 else:
                     _save_active_profile(base)
@@ -334,6 +338,7 @@ runtime = {
     "focus_total_sec": 25 * 60.0,
     "active_xp_bucket": 0.0,
     "continuous_active_sec": 0.0,
+    "bossy_active_sec": 0.0,
     "last_habit_ts": time.monotonic(),
     "last_save_ts": time.monotonic(),
     "last_play_ts": 0.0,
@@ -498,14 +503,18 @@ def _update_growth(dt_sec):
         elif runtime["state"] == "watching":
             pet_data["watching_minutes"] = float(pet_data.get("watching_minutes", 0.0)) + mins
 
-        if not runtime["sensors"].get("is_meeting") and pet_data["toggles"].get("hydrate", True):
-            runtime["continuous_active_sec"] += dt_capped
-            if pet_data["toggles"].get("chaos", True) and runtime["continuous_active_sec"] >= 7200.0:
-                fsm.trigger("bossy", duration=20.0)
-            elif runtime["continuous_active_sec"] >= HYDRATE_INTERVAL_SEC:
-                runtime["continuous_active_sec"] = 0.0
-                pet_data["xp"] = int(pet_data.get("xp", 0)) + 5
-                fsm.trigger("hydrate", duration=6.0)
+        if not runtime["sensors"].get("is_meeting"):
+            if pet_data["toggles"].get("hydrate", True):
+                runtime["continuous_active_sec"] += dt_capped
+                if runtime["continuous_active_sec"] >= HYDRATE_INTERVAL_SEC:
+                    runtime["continuous_active_sec"] = 0.0
+                    pet_data["xp"] = int(pet_data.get("xp", 0)) + 5
+                    fsm.trigger("hydrate", duration=6.0)
+            if pet_data["toggles"].get("chaos", True):
+                runtime["bossy_active_sec"] += dt_capped
+                if runtime["bossy_active_sec"] >= 7200.0:
+                    runtime["bossy_active_sec"] = 0.0
+                    fsm.trigger("bossy", duration=20.0)
 
         now_m = time.monotonic()
         if pet_data["toggles"].get("chaos", True):
@@ -525,6 +534,7 @@ def _update_growth(dt_sec):
             pet_data["xp"] = int(pet_data.get("xp", 0)) + gained
     elif idle_sec >= 120.0:
         runtime["continuous_active_sec"] = 0.0
+        runtime["bossy_active_sec"] = 0.0
 
     roll_day_and_streaks(pet_data)
     sync_derived_fields(pet_data, state=runtime["state"])
@@ -651,7 +661,7 @@ def build_page_view(pose):
               else ("Watching" if runtime["state"] == "watching"
                     else ("Coding" if sdata.get("is_coding") else "")))
     )
-    pulse_str = f"CPU {cpu_pct}% · {pwr_str}" + (f" · {ctx_tag}" if ctx_tag else "")
+    pulse_str = f"{cpu_pct}% · {pwr_str}" + (f" · {ctx_tag}" if ctx_tag else "")
 
     hero_children = [
         fenn.row([
@@ -975,6 +985,7 @@ def _pet_reaction(allow_double_purr=False):
         return
     if runtime["state"] == "bossy":
         runtime["continuous_active_sec"] = 0.0
+        runtime["bossy_active_sec"] = 0.0
         fsm.transient_state = None
     runtime["last_cat_click_ts"] = now_m
     pet_data["last_care_ts"] = time.time()
@@ -1135,6 +1146,10 @@ def on_event(msg):
         runtime["reset_armed"] = False
         runtime["active_xp_bucket"] = 0.0
         runtime["continuous_active_sec"] = 0.0
+        runtime["bossy_active_sec"] = 0.0
+        animator.purring = False
+        animator.purr_until = 0.0
+        animator.chonk_until = 0.0
         runtime["last_habit_ts"] = time.monotonic()
         _refresh_state()
         save_pet_state(pet_data)
@@ -1237,8 +1252,21 @@ def on_hotkey(_):
 
 
 @app.on_message("hello")
-def on_hello(_):
+def on_hello(msg):
+    tile = msg.get("tile") if isinstance(msg, dict) else None
+    if isinstance(tile, dict):
+        runtime["tile_size"] = tile.get("size") or runtime["tile_size"]
+        runtime["tile_w"] = tile.get("width") or runtime["tile_w"]
+        runtime["tile_h"] = tile.get("height") or runtime["tile_h"]
+        last_sent["tile"] = None
     draw(force_page=True)
+
+
+@app.on_message("page_close")
+def on_page_close(_):
+    if runtime["name_draft"] is not None:
+        runtime["name_draft"] = None
+        save_pet_state(pet_data)
 
 
 @app.on_message("layout")

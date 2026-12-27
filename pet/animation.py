@@ -214,7 +214,7 @@ class PetAnimator:
         # Smooth blink envelope (very slow calm blink in meeting)
         b_dur = 0.24 if self.to_state == "meeting" else BLINK_DURATION
         b_period = (6.8 + (self.phase % 2.2)) if self.to_state == "meeting" else (3.6 + (self.phase % 1.8))
-        if self.to_state in ("idle", "meeting", "focus", "hot", "tired", "night", "sad", "dance"):
+        if self.to_state in ("idle", "meeting", "focus", "hot", "tired", "night", "sad", "dance", "watching", "gaming", "bossy", "mug_knock"):
             if self.blink_start == 0.0 and now >= self.next_blink_at:
                 self.blink_start = now
             if self.blink_start > 0.0:

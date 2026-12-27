@@ -182,7 +182,9 @@ def render_compact_cat(w, h, pose, muted=False, equipped_hat=None,
 
     shapes = []
     draw_species_body(shapes, species, w * 0.5, h * 0.6, h, hx, hy, hr, s, 1.0, pose, compact=True)
-    skip_range = _add_headpiece(shapes, hx, hy_hat, hr, s, pose, equipped_hat=equipped_hat, compact=True, species=species)
+    c_hat_y = (hy + 0.8 * s) if species == "rock" else hy_hat
+    c_hat_r = (hr * 0.86) if species == "rock" else hr
+    skip_range = _add_headpiece(shapes, hx, c_hat_y, c_hat_r, s, pose, equipped_hat=equipped_hat, compact=True, species=species)
 
     if not muted and pose["state"] == "love":
         add_vector_heart(shapes, hx + hr * 0.85, hy - hr * 0.85, 3.8 * s)
@@ -229,7 +231,7 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     bottom_y = by + 9.2 * s * body_mult
     hy_hat = hy + (math.sin(pose["phase"] * 2.4) * (0.9 * s if pose["state"] != "meeting" else 0.2 * s) * 0.55 if species == "ghost" else 0.0)
     hat_x = bx if species == "rock" else hx
-    hat_y = (by + 0.6 * s) if species == "rock" else hy_hat
+    hat_y = by if species == "rock" else hy_hat
     hat_r = (7.22 * s * body_mult) if species == "rock" else hr
 
     shapes = []
@@ -279,7 +281,7 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     add_yarn_ball(shapes, w, h, s, pose.get("play"))
 
     # 8. Floating mood overlays
-    _add_state_overlays(shapes, hx, hy, hr, s, pose, muted)
+    _add_state_overlays(shapes, hat_x, hat_y, hat_r, s, pose, muted)
 
     # 8. Optional transient hover name tag (top-left, fades after ~3s)
     if name_tag and name_tag_alpha > 0.02:
