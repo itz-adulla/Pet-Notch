@@ -459,28 +459,6 @@ def add_dramatic_sparkle(shapes, cx, cy, s, phase, alpha=1.0):
         ], fill=col))
 
 
-def add_groom_paw(shapes, hx, hy, hr, s, phase, species="cat"):
-    """Smooth grooming paw/flipper arching gently near the cheek."""
-    if species == "rock":
-        add_dramatic_sparkle(shapes, hx + hr * 0.95, hy - hr * 0.6, s * 0.75, phase, alpha=0.95)
-        return
-    thin = _thin(s)
-    lick = math.sin(phase * 11.0) * 0.65 * s
-    px = hx + hr * 0.56
-    py = hy + 1.2 * s + lick
-    shapes.append(fenn.circle(_r(px), _r(py), _r(1.55 * s), fill=WHITE, stroke=BLACK, width=thin))
-
-
-def add_firefly(shapes, fx, fy, s, phase):
-    """Tiny pure-white fluttering butterfly / firefly with flapping wing arcs."""
-    thin = _thin(s)
-    flap = 0.6 + 0.4 * abs(math.sin(phase * 18.0))
-    for side in (-1, 1):
-        wx = fx + side * 1.4 * s * flap
-        shapes.append(fenn.circle(_r(wx), _r(fy - 0.5 * s), _r(1.15 * s * flap), fill=WHITE, stroke=BLACK, width=_r(max(0.5, 0.55 * s))))
-    shapes.append(fenn.circle(_r(fx), _r(fy), _r(0.75 * s), fill=WHITE, stroke=BLACK, width=thin))
-
-
 def add_yarn_ball(shapes, w, h, s, play):
     """Tiny pure-white yarn ball with thin black rotating strand lines & squash bounce."""
     if not play:

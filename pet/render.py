@@ -11,10 +11,8 @@ from pet.shapes import (
     _white_alpha,
     add_charging_plug,
     add_dramatic_sparkle,
-    add_firefly,
     add_fish_treat,
     add_gaming_headset,
-    add_groom_paw,
     add_hard_hat,
     add_lightning_bolt,
     add_mug_knock,
@@ -224,12 +222,10 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
     cy = h * 0.56
 
     curl = pose["curl"]
-    w_scale = 1.0 if w >= 140 else 0.36
-    wx = pose.get("wander_x", 0.0) * s * w_scale
-    bx = cx + pose["body_x"] * s + wx
+    bx = cx + pose["body_x"] * s
     by = cy + (4.2 + pose["body_y"]) * s
 
-    hx = cx + pose["head_x"] * s - curl * 1.4 * s + wx
+    hx = cx + pose["head_x"] * s - curl * 1.4 * s
     hy = cy + (-5.2 + pose["head_y"]) * s
     hr = 7.4 * s * head_mult
     bottom_y = by + 9.2 * s * body_mult
@@ -259,11 +255,6 @@ def render_pet_canvas(width, height, stage, pose, compact=False, muted=False,
         add_stop_sign(shapes, bx, bottom_y, s)
     if pose.get("state") == "mug_knock":
         add_mug_knock(shapes, bx, bottom_y, s, pose.get("eat_prog", 0.0))
-    if pose.get("grooming"):
-        add_groom_paw(shapes, hat_x, hat_y, hat_r, s, pose["phase"], species=species)
-    if pose.get("firefly"):
-        f_scale = 1.25 if w >= 140 else 0.72
-        add_firefly(shapes, cx + pose.get("fly_x", 0.0) * s * f_scale, cy + pose.get("fly_y", -6.0) * s, s, pose["phase"])
 
     # 7. Species special ability effects (Purr / Slide / Rock Exist), plug, treat & yarn
     ab = pose.get("purr_intensity", 0.0)

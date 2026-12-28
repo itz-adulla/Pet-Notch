@@ -817,7 +817,6 @@ def build_page_view(pose):
             ("costumes", "Monthly costumes (±5d)"),
             ("screen_aware", "Screen-aware props"),
             ("chaos", "Chaos / Mischief mode"),
-            ("idle_life", "Idle wander & groom"),
             ("dance", "Dance (music)"),
             ("hot", "Hot (CPU >= 85%)"),
             ("focus", "Focus (timer)"),
@@ -889,11 +888,7 @@ def build_page_view(pose):
 
 
 def draw(force_page=False):
-    pose = animator.step(
-        species=pet_data.get("species", "cat"),
-        trait=pet_data.get("trait", "curious"),
-        idle_life_on=pet_data["toggles"].get("idle_life", True),
-    )
+    pose = animator.step(species=pet_data.get("species", "cat"), trait=pet_data.get("trait", "curious"))
     sdata = runtime["sensors"]
     screen_on = pet_data["toggles"].get("screen_aware", True)
     pose["coding_glasses"] = bool(screen_on and sdata.get("is_coding"))
@@ -979,7 +974,6 @@ def on_sensors(msg):
 def _pet_reaction(allow_double_purr=False):
     if runtime["state"] == "meeting":
         return
-    animator.idle_life.cancel()
     now_m = time.monotonic()
     if allow_double_purr and (now_m - runtime.get("last_cat_click_ts", 0.0)) <= 0.65:
         runtime["last_cat_click_ts"] = 0.0
@@ -1005,7 +999,6 @@ def _pet_reaction(allow_double_purr=False):
 def _flick_yarn(nx=None, ny=None):
     if runtime["state"] == "meeting":
         return
-    animator.idle_life.cancel()
     if animator.play.flick(nx, ny):
         pet_data["last_care_ts"] = time.time()
         if animator.play.should_count_session():
