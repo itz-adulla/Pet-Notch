@@ -51,6 +51,7 @@ app = fenn.Plugin()
 STATE_FILE = os.path.join(app.data_dir, "state.json")
 FOCUS_OPTIONS = (15, 25, 50)
 HYDRATE_INTERVAL_SEC = 45 * 60.0
+EYE_REST_INTERVAL_SEC = 20 * 60.0
 MIN_DAILY_ACTIVE_FOR_STREAK = 10.0
 NAME_TAG_DURATION = 3.0
 NAME_TAG_FADE = 0.6
@@ -298,6 +299,7 @@ _SHORT_MOOD = {
     "Zoomies!": "Zoom!",
     "Take Break!": "Break",
     "Oops...": "Oops",
+    "Look Away": "20-20",
 }
 
 _MOOD_ICON = {
@@ -322,6 +324,7 @@ _MOOD_ICON = {
     "Zoomies!": "sparkle",
     "Take Break!": "timer",
     "Oops...": "cat",
+    "Look Away": "eye",
 }
 
 runtime = {
@@ -338,6 +341,7 @@ runtime = {
     "focus_total_sec": 25 * 60.0,
     "active_xp_bucket": 0.0,
     "continuous_active_sec": 0.0,
+    "eye_rest_active_sec": 0.0,
     "bossy_active_sec": 0.0,
     "last_habit_ts": time.monotonic(),
     "last_save_ts": time.monotonic(),
@@ -510,6 +514,12 @@ def _update_growth(dt_sec):
                     runtime["continuous_active_sec"] = 0.0
                     pet_data["xp"] = int(pet_data.get("xp", 0)) + 5
                     fsm.trigger("hydrate", duration=6.0)
+            if pet_data["toggles"].get("eye_rest", True):
+                runtime["eye_rest_active_sec"] += dt_capped
+                if runtime["eye_rest_active_sec"] >= EYE_REST_INTERVAL_SEC:
+                    runtime["eye_rest_active_sec"] = 0.0
+                    pet_data["xp"] = int(pet_data.get("xp", 0)) + 3
+                    fsm.trigger("eye_rest", duration=20.0)
             if pet_data["toggles"].get("chaos", True):
                 runtime["bossy_active_sec"] += dt_capped
                 if runtime["bossy_active_sec"] >= 7200.0:
@@ -534,6 +544,7 @@ def _update_growth(dt_sec):
             pet_data["xp"] = int(pet_data.get("xp", 0)) + gained
     elif idle_sec >= 120.0:
         runtime["continuous_active_sec"] = 0.0
+        runtime["eye_rest_active_sec"] = 0.0
         runtime["bossy_active_sec"] = 0.0
 
     roll_day_and_streaks(pet_data)
@@ -813,6 +824,7 @@ def build_page_view(pose):
             ("sleep", "Sleep (idle 5m)"),
             ("meeting", "Quiet Call / Mic mode"),
             ("hydrate", "Hydrate / Break nudge"),
+            ("eye_rest", "20-20-20 eye rest"),
             ("charging", "Plug-in / Full battery"),
             ("costumes", "Monthly costumes (±5d)"),
             ("screen_aware", "Screen-aware props"),
@@ -1153,6 +1165,7 @@ def on_event(msg):
         runtime["reset_armed"] = False
         runtime["active_xp_bucket"] = 0.0
         runtime["continuous_active_sec"] = 0.0
+        runtime["eye_rest_active_sec"] = 0.0
         runtime["bossy_active_sec"] = 0.0
         animator.purring = False
         animator.purr_until = 0.0

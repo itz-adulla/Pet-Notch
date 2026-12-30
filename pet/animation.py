@@ -61,6 +61,7 @@ _STATE_POSES = {
     "zoomies": {"curl": 0.0, "body_y": -1.0, "head_y": -1.4, "ear_droop": -0.1, "eye_open": 1.0, "tail_amp": 1.4, "tail_speed": 8.0, "santa": 0.0},
     "bossy": {"curl": 0.0, "body_y": 0.0, "head_y": 0.0, "ear_droop": 0.15, "eye_open": 0.55, "tail_amp": 0.25, "tail_speed": 1.2, "santa": 0.0},
     "mug_knock": {"curl": 0.0, "body_y": 0.2, "head_y": 0.3, "ear_droop": -0.04, "eye_open": 1.0, "tail_amp": 0.85, "tail_speed": 2.8, "santa": 0.0},
+    "eye_rest": {"curl": 0.0, "body_y": 0.1, "head_y": 0.1, "ear_droop": 0.05, "eye_open": 0.45, "tail_amp": 0.35, "tail_speed": 1.2, "santa": 0.0},
 }
 
 
@@ -227,7 +228,7 @@ class PetAnimator:
         # Smooth blink envelope (very slow calm blink in meeting)
         b_dur = 0.24 if self.to_state == "meeting" else BLINK_DURATION
         b_period = (6.8 + (self.phase % 2.2)) if self.to_state == "meeting" else (3.6 + (self.phase % 1.8))
-        if self.to_state in ("idle", "meeting", "focus", "hot", "tired", "night", "sad", "dance", "watching", "gaming", "bossy", "mug_knock"):
+        if self.to_state in ("idle", "meeting", "focus", "hot", "tired", "night", "sad", "dance", "watching", "gaming", "bossy", "mug_knock", "eye_rest"):
             if self.blink_start == 0.0 and now >= self.next_blink_at:
                 self.blink_start = now
             if self.blink_start > 0.0:

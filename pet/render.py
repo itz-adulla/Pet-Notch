@@ -122,6 +122,10 @@ def _add_state_overlays(shapes, hx, hy, hr, s, pose, muted):
         bw = max(8.2, 3 * 2.5 + 3.0) * s
         add_speech_bubble(shapes, hx + hr + bw * 0.5 + 2.8 * s, hy - 5.2 * s, "sip", s)
 
+    elif st == "eye_rest":
+        bw = max(8.2, 3 * 2.5 + 3.0) * s
+        add_speech_bubble(shapes, hx + hr + bw * 0.5 + 2.8 * s, hy - 5.2 * s, "20s", s)
+
     elif st == "meeting":
         age = float(pose.get("state_age", 9.9))
         if age < 2.8:

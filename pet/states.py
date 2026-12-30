@@ -25,6 +25,7 @@ ALL_STATES = (
     "zoomies",
     "bossy",
     "mug_knock",
+    "eye_rest",
 )
 
 STAGE_THRESHOLDS = (
@@ -38,6 +39,7 @@ DEFAULT_REACTION_TOGGLES = {
     "meeting": True,
     "charging": True,
     "hydrate": True,
+    "eye_rest": True,
     "costumes": True,
     "screen_aware": True,
     "chaos": True,
@@ -74,6 +76,7 @@ MOOD_LABELS = {
     "zoomies": "Zoomies!",
     "bossy": "Take Break!",
     "mug_knock": "Oops...",
+    "eye_rest": "Look Away",
 }
 
 
